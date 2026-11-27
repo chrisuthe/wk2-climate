@@ -36,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
@@ -427,6 +429,10 @@ class SetupActivity : ComponentActivity() {
             Modifier
                 .fillMaxWidth()
                 .height(Dimens.minTarget)
+                // Clipped, as the panel's FRONT | REAR toggle is: the segments
+                // fill square and the row rounds them, so the selected one has
+                // no notches where its corners would meet the border.
+                .clip(shape)
                 .border(Dimens.controlBorderWidth, palette.borderControl, shape),
         ) {
             for (m in ThemeMode.entries) {
@@ -440,9 +446,8 @@ class SetupActivity : ComponentActivity() {
                             when {
                                 selected -> palette.accent
                                 pressed.value -> palette.surfaceRaised
-                                else -> palette.surface
+                                else -> Color.Transparent
                             },
-                            shape,
                         )
                         .target(interaction) { themeStore.set(m) },
                     contentAlignment = Alignment.Center,
