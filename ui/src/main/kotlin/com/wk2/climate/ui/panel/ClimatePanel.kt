@@ -40,9 +40,12 @@ import com.wk2.climate.design.Palette
  * the header. FRONT is the page above, unchanged; REAR drives the rear zone.
  * The page lives in this composition, which [ClimatePanel]'s host creates per
  * open, so the window always opens on FRONT.
+ *
+ * [palette] is the caller's choice, as for the bar -- see `Palette.forMode`.
  */
 @Composable
 fun ClimatePanel(
+    palette: Palette,
     state: ClimateState,
     features: Features,
     outsideF: Int?,
@@ -50,8 +53,6 @@ fun ClimatePanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val palette = Palette.forNight(state.isNight)
-
     // One gate, read straight off bus state, exactly as ClimateBar does it.
     // Absence is whole-module here — CANBUS silent — so per-flag nullability
     // would carry no more information.

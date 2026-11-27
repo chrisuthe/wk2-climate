@@ -127,6 +127,7 @@ private fun Harness(bus: FakeVehicleBus) {
         Column(Modifier.fillMaxSize().background(palette.surface)) {
             Key("INSPECTOR", palette) { showPanel = false }
             ClimatePanel(
+                palette = palette,
                 state = state,
                 features = features,
                 outsideF = outsideF,
@@ -150,6 +151,7 @@ private fun Harness(bus: FakeVehicleBus) {
         ) {
             if (panelOverBar) {
                 ClimatePanel(
+                    palette = palette,
                     state = state,
                     features = features,
                     outsideF = outsideF,
@@ -173,6 +175,7 @@ private fun Harness(bus: FakeVehicleBus) {
                 }
             }
             ClimateBar(
+                palette = palette,
                 state = state,
                 features = features,
                 onCommand = { bus.send(it) },

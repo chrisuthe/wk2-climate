@@ -467,6 +467,7 @@ class ClimateBarService : AccessibilityService() {
         val features = (vehicle as? VehicleStatus.Ready)?.features ?: return
 
         ClimateBar(
+            palette = Palette.forNight(state.isNight),
             state = state,
             features = features,
             onCommand = { bus.send(it) },
@@ -860,6 +861,7 @@ class ClimateBarService : AccessibilityService() {
         }
 
         ClimatePanel(
+            palette = Palette.forNight(state.isNight),
             state = state,
             features = features,
             outsideF = outsideF(state),

@@ -300,6 +300,7 @@ class SetupActivity : ComponentActivity() {
         // layout, not of the car.
         Box(Modifier.size(Dimens.barWidth * PREVIEW_SCALE, Dimens.barHeight * PREVIEW_SCALE)) {
             ClimateBar(
+                palette = Palette.forNight(ClimateState.EMPTY.isNight),
                 state = ClimateState.EMPTY,
                 features = preview,
                 onCommand = {},
