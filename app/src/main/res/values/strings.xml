@@ -55,6 +55,11 @@
     <string name="setup_label_wheel_heat">Heated steering wheel</string>
     <string name="setup_label_dual_zone">Separate temperatures</string>
     <string name="setup_label_rear_climate">Rear climate</string>
+    <string name="setup_theme">THEME</string>
+    <string name="setup_theme_hint">Auto follows your headlights: light with them off, dark with them on.</string>
+    <string name="setup_theme_auto">AUTO</string>
+    <string name="setup_theme_light">LIGHT</string>
+    <string name="setup_theme_dark">DARK</string>
     <string name="setup_ask_again">ASK ME AGAIN</string>
     <string name="setup_ready_body">Your climate bar is live at the bottom of the screen. Changes here save as you make them.</string>
     <string name="setup_done">DONE</string>

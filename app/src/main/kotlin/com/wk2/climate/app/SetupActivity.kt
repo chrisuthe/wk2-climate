@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,6 +51,7 @@ import com.wk2.climate.bus.questionsFor
 import com.wk2.climate.bus.resolveVehicle
 import com.wk2.climate.design.Dimens
 import com.wk2.climate.design.Palette
+import com.wk2.climate.design.ThemeMode
 import com.wk2.climate.design.Type
 import com.wk2.climate.ui.bar.ClimateBar
 import com.wk2.climate.ui.rememberPressState
@@ -89,11 +91,13 @@ class SetupActivity : ComponentActivity() {
     private var jumpedToSettings = false
 
     private lateinit var store: VehicleStore
+    private lateinit var themeStore: ThemeStore
     private val catalog by lazy { VehicleCatalog.bundled() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = VehicleStore(this)
+        themeStore = ThemeStore(this)
         setContent { SetupScreen() }
     }
 
@@ -223,6 +227,12 @@ class SetupActivity : ComponentActivity() {
                     }
                     Spacer(Modifier.height(Dimens.tileGap))
                 }
+                Spacer(Modifier.height(26.dp))
+                Mono(palette, getString(R.string.setup_theme))
+                Spacer(Modifier.height(10.dp))
+                BasicText(getString(R.string.setup_theme_hint), style = Type.panelStatus.copy(color = palette.inkMuted))
+                Spacer(Modifier.height(18.dp))
+                ThemeRow(palette)
                 Spacer(Modifier.height(26.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.tileGap)) {
                     BigButton(palette, getString(R.string.setup_ask_again), filled = false, modifier = Modifier.weight(1f)) {
@@ -405,6 +415,47 @@ class SetupActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * The theme for the bar, the panel and the seat menus, as three segments.
+     * This screen itself stays night; it is not what the choice is about.
+     */
+    @Composable
+    private fun ThemeRow(palette: Palette) {
+        val mode by themeStore.mode.collectAsState()
+        val shape = RoundedCornerShape(Dimens.radiusTile)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(Dimens.minTarget)
+                .border(Dimens.controlBorderWidth, palette.borderControl, shape),
+        ) {
+            for (m in ThemeMode.entries) {
+                val (interaction, pressed) = rememberPressState()
+                val selected = m == mode
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(
+                            when {
+                                selected -> palette.accent
+                                pressed.value -> palette.surfaceRaised
+                                else -> palette.surface
+                            },
+                            shape,
+                        )
+                        .target(interaction) { themeStore.set(m) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        getString(m.label),
+                        style = Type.menuLabel.copy(color = if (selected) palette.accentInk else palette.ink),
+                    )
+                }
+            }
+        }
+    }
+
     private companion object {
         private const val TAG = "SetupActivity"
         private const val PREVIEW_SCALE = 0.8f
@@ -436,6 +487,13 @@ private val Question.hint: Int
         Question.WHEEL_HEAT -> R.string.setup_q_wheel_heat_hint
         Question.DUAL_ZONE -> R.string.setup_q_dual_zone_hint
         Question.REAR_CLIMATE -> R.string.setup_q_rear_climate_hint
+    }
+
+private val ThemeMode.label: Int
+    get() = when (this) {
+        ThemeMode.AUTO -> R.string.setup_theme_auto
+        ThemeMode.LIGHT -> R.string.setup_theme_light
+        ThemeMode.DARK -> R.string.setup_theme_dark
     }
 
 private val Question.label: Int

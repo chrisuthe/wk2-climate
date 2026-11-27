@@ -9,7 +9,7 @@ functions at a 96dp minimum target and moves everything else one tap away onto a
 full-page climate view.
 
 **Status: built and running in the vehicle.** Both screens are implemented,
-reviewed and verified on hardware. 248 tests (176 bus, 60 ui, 12 tools).
+reviewed and verified on hardware. 252 tests (176 bus, 64 ui, 12 tools).
 
 ---
 
@@ -28,7 +28,9 @@ And the one screen that is a normal activity, reached from the launcher icon.
 Until the service is enabled it says so and deep-links to the toggle, because an
 app cannot grant itself accessibility. After that it names the car the head unit
 reports, asks the one-time setup questions, and then shows the answers as
-switches that can be changed later:
+switches that can be changed later, with a theme choice beneath them: AUTO
+follows the headlights (light with them off, dark with them on), LIGHT and
+DARK hold one palette whatever the car reports:
 
 ![The setup screen](docs/screenshots/setup-screen.png)
 

@@ -89,6 +89,7 @@ class ClimateBarService : AccessibilityService() {
     private lateinit var bus: SyuVehicleBus
     private lateinit var barHost: ComposeOverlayHost
     private lateinit var store: VehicleStore
+    private lateinit var themeStore: ThemeStore
     private val catalog by lazy { VehicleCatalog.bundled() }
 
     /**
@@ -207,6 +208,7 @@ class ClimateBarService : AccessibilityService() {
         bus = SyuVehicleBus(this).also { it.connect() }
         barHost = ComposeOverlayHost(this)
         store = VehicleStore(this)
+        themeStore = ThemeStore(this)
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also {
             scope = it
             status = store.saved
@@ -461,13 +463,14 @@ class ClimateBarService : AccessibilityService() {
     @Composable
     private fun BarContent() {
         val state by bus.state.collectAsState()
+        val theme by themeStore.mode.collectAsState()
         val vehicle by status.collectAsState()
         // The window is only added for a ready vehicle and removed when it
         // stops being one, so this is only ever empty for a frame.
         val features = (vehicle as? VehicleStatus.Ready)?.features ?: return
 
         ClimateBar(
-            palette = Palette.forNight(state.isNight),
+            palette = Palette.forMode(theme, state.isNight),
             state = state,
             features = features,
             onCommand = { bus.send(it) },
@@ -714,6 +717,7 @@ class ClimateBarService : AccessibilityService() {
     @Composable
     private fun SeatMenuContent(side: SeatSide) {
         val state by bus.state.collectAsState()
+        val theme by themeStore.mode.collectAsState()
         val vehicle by status.collectAsState()
         val features = (vehicle as? VehicleStatus.Ready)?.features ?: return
         // A forgotten menu sits over app content indefinitely otherwise. Scoped
@@ -725,7 +729,7 @@ class ClimateBarService : AccessibilityService() {
             closeSeatMenu()
         }
         SeatMenu(
-            palette = Palette.forNight(state.isNight),
+            palette = Palette.forMode(theme, state.isNight),
             side = side,
             state = state,
             features = features,
@@ -773,6 +777,7 @@ class ClimateBarService : AccessibilityService() {
     @Composable
     private fun PanelContent() {
         val state by bus.state.collectAsState()
+        val theme by themeStore.mode.collectAsState()
         val vehicle by status.collectAsState()
         val features = (vehicle as? VehicleStatus.Ready)?.features ?: return
 
@@ -861,7 +866,7 @@ class ClimateBarService : AccessibilityService() {
         }
 
         ClimatePanel(
-            palette = Palette.forNight(state.isNight),
+            palette = Palette.forMode(theme, state.isNight),
             state = state,
             features = features,
             outsideF = outsideF(state),
