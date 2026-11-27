@@ -122,6 +122,17 @@ data class Palette(
          * still reports `null`. Do not "fix" this back to `?: false`.
          */
         fun forNight(isNight: Boolean?): Palette = if (isNight == false) DAY else NIGHT
+
+        /**
+         * The palette for the owner's [ThemeMode]. [ThemeMode.AUTO] is
+         * [forNight] unchanged; LIGHT and DARK are an explicit choice, so they
+         * win over the vehicle -- including over an unreported illumination.
+         */
+        fun forMode(mode: ThemeMode, isNight: Boolean?): Palette = when (mode) {
+            ThemeMode.AUTO -> forNight(isNight)
+            ThemeMode.LIGHT -> DAY
+            ThemeMode.DARK -> NIGHT
+        }
     }
 }
 
