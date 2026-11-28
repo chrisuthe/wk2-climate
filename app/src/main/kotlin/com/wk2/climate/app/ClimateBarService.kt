@@ -22,6 +22,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseIn
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -31,8 +34,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import com.wk2.climate.bus.AutoClimateStart
 import com.wk2.climate.bus.CanbusId
 import com.wk2.climate.bus.Command
@@ -58,6 +64,7 @@ import com.wk2.climate.bus.VehicleStatus
 import com.wk2.climate.bus.resolveVehicle
 import com.wk2.climate.design.Dimens
 import com.wk2.climate.design.Palette
+import com.wk2.climate.ui.OverlayDensity
 import com.wk2.climate.ui.bar.ClimateBar
 import com.wk2.climate.ui.bar.SeatMenu
 import com.wk2.climate.ui.bar.seatMenuHeight
@@ -104,6 +111,15 @@ class ClimateBarService : AccessibilityService() {
 
     private lateinit var bus: SyuVehicleBus
     private lateinit var barHost: ComposeOverlayHost
+
+    /**
+     * What every overlay draws at, and what every pixel size here is computed
+     * with: the device's own density, whatever Android's *Smallest width* or
+     * font size is set to (issue #10). See `OverlayDensity`.
+     */
+    private val fixedDensity: Density = OverlayDensity.fixed(DisplayMetrics.DENSITY_DEVICE_STABLE)
+
+    private fun px(dp: Dp): Int = (dp.value * fixedDensity.density).roundToInt()
     private lateinit var store: VehicleStore
     private lateinit var themeStore: ThemeStore
     private lateinit var autoStore: AutoClimateStore
@@ -241,7 +257,7 @@ class ClimateBarService : AccessibilityService() {
     override fun onServiceConnected() {
         teardown()
         bus = SyuVehicleBus(this).also { it.connect() }
-        barHost = ComposeOverlayHost(this)
+        barHost = ComposeOverlayHost(this, fixedDensity)
         store = VehicleStore(this)
         themeStore = ThemeStore(this)
         autoStore = AutoClimateStore(this)
@@ -679,45 +695,50 @@ class ClimateBarService : AccessibilityService() {
         // stops being one, so this is only ever empty for a frame.
         val features = (vehicle as? VehicleStatus.Ready)?.features ?: return
 
-        ClimateBar(
-            palette = Palette.forMode(theme, state.isNight),
-            state = state,
-            features = features,
-            onCommand = { driverSend(it) },
-            // Both nav keys close the panel first when it is open.
-            //
-            // `performGlobalAction` dispatches to the *focused* app, and the
-            // panel window is FLAG_NOT_FOCUSABLE, so it is never the target --
-            // and a global action does not route through our own `onKeyEvent`
-            // either. Measured on the vehicle: with the panel open, BACK went
-            // to the app underneath and the panel stayed put.
-            //
-            // HOME gets the same treatment for a different reason: going home
-            // while the panel is up would leave our panel covering the
-            // launcher.
-            //
-            // The bar's BACK closes the seat menu too. It is already an
-            // outside touch on the menu window, but spec §4 lists BACK as a
-            // close route in its own right, so it is stated here rather than
-            // left to touch geometry.
-            onHome = {
-                closeSeatMenu()
-                requestPanelClose()
-                performGlobalAction(GLOBAL_ACTION_HOME)
-            },
-            onBack = {
-                closeSeatMenu()
-                if (panelHost != null) requestPanelClose()
-                else performGlobalAction(GLOBAL_ACTION_BACK)
-            },
-            panelOpen = panelOpen.value,
-            onToggleClimate = {
-                closeSeatMenu()
-                if (panelOpen.value) requestPanelClose() else openPanel()
-            },
-            seatMenuOpen = seatMenu.value,
-            onSeatButton = ::onSeatButton,
-        )
+        val palette = Palette.forMode(theme, state.isNight)
+        // The window can be taller than the bar (see barWindowHeightPx): the
+        // bar sits at the bottom and the rest is plain bar surface.
+        Box(Modifier.fillMaxSize().background(palette.surface), contentAlignment = Alignment.BottomStart) {
+            ClimateBar(
+                palette = palette,
+                state = state,
+                features = features,
+                onCommand = { driverSend(it) },
+                // Both nav keys close the panel first when it is open.
+                //
+                // `performGlobalAction` dispatches to the *focused* app, and the
+                // panel window is FLAG_NOT_FOCUSABLE, so it is never the target --
+                // and a global action does not route through our own `onKeyEvent`
+                // either. Measured on the vehicle: with the panel open, BACK went
+                // to the app underneath and the panel stayed put.
+                //
+                // HOME gets the same treatment for a different reason: going home
+                // while the panel is up would leave our panel covering the
+                // launcher.
+                //
+                // The bar's BACK closes the seat menu too. It is already an
+                // outside touch on the menu window, but spec §4 lists BACK as a
+                // close route in its own right, so it is stated here rather than
+                // left to touch geometry.
+                onHome = {
+                    closeSeatMenu()
+                    requestPanelClose()
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                },
+                onBack = {
+                    closeSeatMenu()
+                    if (panelHost != null) requestPanelClose()
+                    else performGlobalAction(GLOBAL_ACTION_BACK)
+                },
+                panelOpen = panelOpen.value,
+                onToggleClimate = {
+                    closeSeatMenu()
+                    if (panelOpen.value) requestPanelClose() else openPanel()
+                },
+                seatMenuOpen = seatMenu.value,
+                onSeatButton = ::onSeatButton,
+            )
+        }
     }
 
     /**
@@ -772,7 +793,7 @@ class ClimateBarService : AccessibilityService() {
             panelOpen.value = true
             return
         }
-        val host = ComposeOverlayHost(this)
+        val host = ComposeOverlayHost(this, fixedDensity)
         panelHost = host
         panelClosing.value = false
         try {
@@ -909,7 +930,7 @@ class ClimateBarService : AccessibilityService() {
             seatMenuLatch.close()
             return
         }
-        val host = ComposeOverlayHost(this)
+        val host = ComposeOverlayHost(this, fixedDensity)
         menuHost = host
         try {
             host.show(seatMenuWindowParams(side), onOutsideTouch = ::onMenuOutsideTouch) {
@@ -961,11 +982,10 @@ class ClimateBarService : AccessibilityService() {
      * coordinates with no limits.
      */
     private fun seatMenuWindowParams(side: SeatSide): WindowManager.LayoutParams {
-        val density = resources.displayMetrics.density
-        val width = (Dimens.seatMenuWidth.value * density).roundToInt()
-        val height = (seatMenuHeight(side, checkNotNull(readyFeatures())).value * density).roundToInt()
-        val left = (seatMenuX(side).value * density).roundToInt()
-        val top = displayHeightPx() - designBarHeightPx() - height
+        val width = px(Dimens.seatMenuWidth)
+        val height = px(seatMenuHeight(side, checkNotNull(readyFeatures())))
+        val left = px(seatMenuX(side))
+        val top = displayHeightPx() - barWindowHeightPx() - height
         Log.i(TAG, "seat menu window ($side): x=$left y=$top ${width}x${height}px")
         return WindowManager.LayoutParams(
             width,
@@ -1151,18 +1171,19 @@ class ClimateBarService : AccessibilityService() {
      * enter the nav-bar region at all. Positioning from the TOP with an
      * absolute y sidesteps the negative-offset problem entirely.
      *
-     * The height is the *design's* bar height, not the framework's
-     * `navigation_bar_height`. The two coincide on the target ROM, but the
-     * dimen is a reserved-inset value and need not equal the bar the system
-     * draws — an emulator was observed reporting 56px against a 169px nav-bar
-     * window. Sizing the window from the framework would silently clip screen
-     * 2a to its top row on any hardware that disagrees, so we draw the bar at
-     * the size it is designed for and [warnIfNavInsetDisagrees] makes a
-     * mismatch a log line instead.
+     * The height is never less than the *design's* bar height, whatever the
+     * framework's `navigation_bar_height` says. The two coincide on the target
+     * ROM, but the dimen is a reserved-inset value and need not equal the bar
+     * the system draws — an emulator was observed reporting 56px against a
+     * 169px nav-bar window. Sizing the window from the framework alone would
+     * silently clip screen 2a to its top row on any hardware that disagrees,
+     * so [warnIfNavInsetDisagrees] makes a smaller dimen a log line instead. A
+     * *larger* one -- Android's display-size setting grows it -- is covered,
+     * see [barWindowHeightPx].
      */
     private fun barWindowParams(): WindowManager.LayoutParams {
-        val height = designBarHeightPx()
-        warnIfNavInsetDisagrees(height)
+        warnIfNavInsetDisagrees(designBarHeightPx())
+        val height = barWindowHeightPx()
         val top = displayHeightPx() - height
         Log.i(TAG, "bar window: y=$top height=$height display=${displayHeightPx()}px")
         return WindowManager.LayoutParams(
@@ -1185,8 +1206,21 @@ class ClimateBarService : AccessibilityService() {
      * 2a is laid out against. Design rule 5 — the bar never grows — makes this
      * a fixed size, so the window must never be smaller than it.
      */
-    private fun designBarHeightPx(): Int =
-        (Dimens.barHeight.value * resources.displayMetrics.density).roundToInt()
+    private fun designBarHeightPx(): Int = px(Dimens.barHeight)
+
+    /**
+     * The bar window's height: the design, or the whole navigation-bar area
+     * when Android's display-size setting has made that taller, so no strip of
+     * the factory bar shows -- or takes a tap -- above ours. [BarContent] draws
+     * the bar at its design size at the bottom.
+     */
+    private fun barWindowHeightPx(): Int = OverlayDensity.barWindowHeightPx(designBarHeightPx(), navBarHeightPx())
+
+    /** The framework's `navigation_bar_height` at the current density, or null where there is none. */
+    private fun navBarHeightPx(): Int? {
+        val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else null
+    }
 
     /**
      * Reads the framework's `navigation_bar_height` purely to compare.
@@ -1224,10 +1258,14 @@ class ClimateBarService : AccessibilityService() {
     }
 
     private fun warnIfNavInsetDisagrees(designHeightPx: Int) {
-        val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
-        if (id <= 0) return
-        val inset = resources.getDimensionPixelSize(id)
-        if (inset != designHeightPx) {
+        val inset = navBarHeightPx() ?: return
+        if (inset > designHeightPx) {
+            Log.i(
+                TAG,
+                "navigation_bar_height is ${inset}px, taller than the ${designHeightPx}px design " +
+                    "(display size setting?) -- covering it, with the bar at the bottom.",
+            )
+        } else if (inset < designHeightPx) {
             Log.w(
                 TAG,
                 "navigation_bar_height is ${inset}px but the bar is designed at " +

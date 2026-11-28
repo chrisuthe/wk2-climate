@@ -9,7 +9,7 @@ functions at a 96dp minimum target and moves everything else one tap away onto a
 full-page climate view.
 
 **Status: built and running in the vehicle.** Both screens are implemented,
-reviewed and verified on hardware. 343 tests (267 bus, 64 ui, 12 tools).
+reviewed and verified on hardware. 347 tests (267 bus, 68 ui, 12 tools).
 
 ---
 
@@ -168,6 +168,10 @@ second press puts back what was there. Changing any of those yourself ends MAX
 without restoring. Not yet tried on a car without the native command; on a WK2,
 `adb shell am broadcast -a com.android.wk2climate.SYNTH_MAX --ez on true` makes
 the app use the synthesized version until it restarts.
+
+The bar, the climate window and the seat menus keep their size whatever
+Android's *Smallest width* developer setting or the system font size is set to,
+so other apps can be made bigger without skewing the climate controls.
 
 ## Safety
 
