@@ -431,11 +431,17 @@ class ClimateBarService : AccessibilityService() {
      * reported differently -- without restoring: the driver has taken over.
      * Judged only between runs, and only once every compared signal has been
      * reported, so a record saved before a restart survives until the climate
-     * frames arrive. A lost bus stops a run in progress.
+     * frames arrive. A lost bus or the ignition going off stops a run in
+     * progress, as for auto climate.
      */
     private suspend fun followSynthMax() = coroutineScope {
         launch {
             bus.connected.collect { up -> if (!up) synthStop?.let { it.value = StopReason.DISCONNECTED } }
+        }
+        launch {
+            bus.state.map { it.accOn }.distinctUntilChanged().filterNotNull().collect { on ->
+                if (!on) synthStop?.let { it.value = StopReason.ACC_OFF }
+            }
         }
         combine(bus.state, maxStore.record) { s, r -> s to r }.collect { (s, r) ->
             if (r == null || synthJob?.isActive == true || r.verdict(s) != false) return@collect

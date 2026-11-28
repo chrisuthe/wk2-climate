@@ -14,9 +14,13 @@ data class MaxRecord(val before: Map<Signal, Int>, val atMax: Map<Signal, Int>) 
      * reported, false once one differs -- the driver, a knob, or the car's own
      * logic has moved something -- and null until every one has been reported
      * at all, so a restart that comes up before the climate frames does not
-     * drop a MAX that is still on.
+     * drop a MAX that is still on. Also null while the ignition or the
+     * climate system is known to be off: what the car reports as it shuts
+     * down is not the driver leaving MAX, and judging it would lose the record
+     * at every key-off.
      */
     fun verdict(state: ClimateState): Boolean? {
+        if (state.accOn == false || state[Signal.POWER] == 0) return null
         if (atMax.keys.any { !state.has(it) }) return null
         return atMax.all { (signal, value) -> state[signal] == value }
     }
@@ -54,7 +58,11 @@ object SynthMaxAc {
         else -> MaxTap.ENGAGE
     }
 
-    /** Engages MAX. Null if [stop] or the driver ended it part way. */
+    /**
+     * Engages MAX. Null if [stop] or the driver ended it part way, or if the car
+     * has reported none of the values MAX sets: then nothing was done, and a
+     * lit tile would claim otherwise.
+     */
     suspend fun engage(bus: VehicleBus, features: Features, stop: StateFlow<StopReason?>): MaxRecord? {
         val drive = ControlDriver(bus, stop, PresetRunner.STEP_TIMEOUT_MS)
         val before = reported(drive.state, SNAPSHOT_SIGNALS)
@@ -68,7 +76,8 @@ object SynthMaxAc {
         } catch (h: Halt) {
             return null
         }
-        return MaxRecord(before, reported(drive.state, controlled(features)))
+        val atMax = reported(drive.state, controlled(features))
+        return if (atMax.isEmpty()) null else MaxRecord(before, atMax)
     }
 
     /**

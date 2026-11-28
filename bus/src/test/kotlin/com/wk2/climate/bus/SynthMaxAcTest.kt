@@ -158,6 +158,27 @@ class SynthMaxAcTest {
     }
 
     @Test
+    fun `engage before the car has reported anything records nothing`() = runTest {
+        val bus = FakeVehicleBus(ClimateState.EMPTY)
+        assertNull(SynthMaxAc.engage(bus, all, noStop()))
+        assertTrue(bus.sent.isEmpty())
+    }
+
+    @Test
+    fun `verdict is withheld while the ignition or the climate is off`() = runTest {
+        val bus = FakeVehicleBus()
+        val r = SynthMaxAc.engage(bus, all, noStop())!!
+        bus.inject(Signal.WIND_LEVEL, 0)
+        bus.inject(Signal.ACC_ON, 0)
+        assertNull(r.verdict(bus.state.value))
+        bus.inject(Signal.ACC_ON, 1)
+        bus.inject(Signal.POWER, 0)
+        assertNull(r.verdict(bus.state.value))
+        bus.inject(Signal.POWER, 1)
+        assertEquals(false, r.verdict(bus.state.value))
+    }
+
+    @Test
     fun `onTap`() {
         assertEquals(MaxTap.ENGAGE, SynthMaxAc.onTap(engaged = false, running = false))
         assertEquals(MaxTap.RESTORE, SynthMaxAc.onTap(engaged = true, running = false))

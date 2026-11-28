@@ -48,6 +48,9 @@ sealed interface SeatSlot {
     data class Menu(val rows: List<Command>) : SeatSlot
 }
 
+/** How a car gets MAX A/C. See [Features.maxAc]. */
+enum class MaxAcKind { NATIVE, SYNTHESIZED, NONE }
+
 /**
  * What this car actually has: its [table] narrowed by the driver's [answers].
  *
@@ -57,9 +60,6 @@ sealed interface SeatSlot {
  * commands out. SYNC also needs two zones, since there is nothing to sync on
  * a single-zone car.
  */
-/** How a car gets MAX A/C. See [Features.maxAc]. */
-enum class MaxAcKind { NATIVE, SYNTHESIZED, NONE }
-
 class Features(val table: CommandTable, val answers: Map<Question, Boolean>) {
 
     fun has(command: Command): Boolean {
