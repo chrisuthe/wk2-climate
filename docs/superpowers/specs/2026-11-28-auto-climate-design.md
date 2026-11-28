@@ -39,10 +39,9 @@ left exactly as the car has it.
 - Running climate while the truck is off, scheduling, or re-applying during
   a drive. One decision per start.
 - Rear-zone controls in presets. The WK2 has no rear zone.
-- Celsius. Outside temperature only decodes in Fahrenheit today
-  (`ClimateBarService.outsideF`); with the car set to Celsius the feature
-  does nothing at start and says so in its toast. The setup screen does not
-  know the unit (it never talks to the bus) and shows no unit warning.
+- A °C setup screen. Thresholds and preset temperatures are entered and
+  shown in °F. The car's display unit doesn't matter: both readings and
+  setpoints are converted (see *Units*).
 
 ## Anti-goals (would make this a failure even if it works)
 
@@ -115,6 +114,22 @@ carries a cabin value.
 `missingSignals` like any other signal, so `RefreshRetry` nags for it on
 connect. Whether re-registration makes the vendor push it is one of the
 first-build checks.
+
+**Units.** Everything inside the feature is °F.
+
+- *Outside temperature* gets one decoder in `:bus`, `outsideF(raw: Int?): Int?`,
+  replacing `ClimateBarService.outsideF` (the panel header uses it too).
+  From the vendor's parser for car 374 (`k0.ec`, message `0x27`, verified in
+  code, not yet on the vehicle in °C mode): `raw == 0` or null is no
+  reading; **bit 28 is the unit flag, not a validity flag**; the low 16 bits
+  minus 1000 are tenths of a degree in that unit. So bit 28 set gives
+  `(low16 − 1000) / 10` °F, and bit 28 clear gives `(low16 − 1000) / 10` °C,
+  converted to °F and rounded. The existing window check (`OUTSIDE_F_MIN..MAX`)
+  stays. The old comment in `ClimateBarService` calling bit 28 "validity" is
+  corrected.
+- *Setpoints* are already decoded per unit by `Temp.from`. A preset target in
+  °F is converted for a car in °C to the nearest 0.5 °C step, which is what
+  `TEMP_*_UP/DOWN` move by in Celsius. LO and HI are unit-free.
 
 **Start detection: `StartDetector`.** Pure, with an injected clock, in the
 style of `SeatMenuLatch`.
@@ -225,9 +240,6 @@ injected clock, like `RefreshRetry`.
   skips with a note if it never does.
 - A short settle of 5 s after the start before deciding (my call), so the
   wake burst of frames from the box has landed.
-- The car reports Fahrenheit (`TempUnit`). An unreported unit reads as
-  Fahrenheit, as `TempUnit.from(null)` already does; `outsideF` still has to
-  decode a valid reading, so a wrong guess cannot fire a rule.
 
 Note on staleness: the outside reading at start can still be the value from
 the last drive, because the vendor caches it and the bus only emits changes.
@@ -309,6 +321,9 @@ each, and the plan must leave room to adjust after them:
    ACC 0→1 in the same session does not fire again.
 5. Each preset item reaches its target on the WK2, with the step timeout and
    press caps holding.
+6. Optional: with the truck's display switched to °C, outside temperature
+   decodes to the same °F value, and a preset temperature lands on the
+   matching °C setpoint.
 
 ## Left to the builder
 
