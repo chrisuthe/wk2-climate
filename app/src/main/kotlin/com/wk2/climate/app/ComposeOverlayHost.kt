@@ -6,7 +6,10 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -32,8 +35,11 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
  * One instance owns one window. The bar keeps one alive for the life of the
  * service; the climate panel and the seat menu each create and destroy one on
  * demand, so `hide()` and `destroy()` are load-bearing.
+ *
+ * [density] is what every overlay draws at -- see `OverlayDensity` -- rather
+ * than the system's, which Android's display-size setting changes.
  */
-class ComposeOverlayHost(private val context: Context) :
+class ComposeOverlayHost(private val context: Context, private val density: Density) :
     LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
 
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -84,7 +90,7 @@ class ComposeOverlayHost(private val context: Context) :
             setViewTreeLifecycleOwner(this@ComposeOverlayHost)
             setViewTreeViewModelStoreOwner(this@ComposeOverlayHost)
             setViewTreeSavedStateRegistryOwner(this@ComposeOverlayHost)
-            setContent { content() }
+            setContent { CompositionLocalProvider(LocalDensity provides density) { content() } }
             if (onOutsideTouch != null) {
                 setOnTouchListener { _, event ->
                     if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {

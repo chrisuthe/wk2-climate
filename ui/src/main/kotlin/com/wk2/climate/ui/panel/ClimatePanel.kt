@@ -40,18 +40,23 @@ import com.wk2.climate.design.Palette
  * the header. FRONT is the page above, unchanged; REAR drives the rear zone.
  * The page lives in this composition, which [ClimatePanel]'s host creates per
  * open, so the window always opens on FRONT.
+ *
+ * [palette] is the caller's choice, as for the bar -- see `Palette.forMode`.
+ *
+ * [maxAcActive] lights the MAX A/C tile on a car whose MAX is synthesized;
+ * null leaves it to the car's own reading.
  */
 @Composable
 fun ClimatePanel(
+    palette: Palette,
     state: ClimateState,
     features: Features,
     outsideF: Int?,
     onCommand: (Command) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    maxAcActive: Boolean? = null,
 ) {
-    val palette = Palette.forNight(state.isNight)
-
     // One gate, read straight off bus state, exactly as ClimateBar does it.
     // Absence is whole-module here — CANBUS silent — so per-flag nullability
     // would carry no more information.
@@ -175,7 +180,10 @@ fun ClimatePanel(
 
             if (PanelSectionId.MODE in sections) {
                 PanelSection(palette = palette, header = "MODE") {
-                    PanelMode(palette = palette, state = state, live = live, features = features, onCommand = onCommand)
+                    PanelMode(
+                        palette = palette, state = state, live = live, features = features,
+                        onCommand = onCommand, maxAcActive = maxAcActive,
+                    )
                 }
             }
 

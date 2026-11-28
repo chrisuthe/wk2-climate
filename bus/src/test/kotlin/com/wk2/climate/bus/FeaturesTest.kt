@@ -96,4 +96,16 @@ class FeaturesTest {
         assertTrue(Features.allYes(wk2).hasAirflow)
         assertFalse(Features.allYes(VehicleCatalog.bundled()[374]!!.table).hasAirflow)
     }
+
+    @Test
+    fun `max ac is native on the WK2`() =
+        assertEquals(MaxAcKind.NATIVE, Features.allYes(wk2).maxAc)
+
+    @Test
+    fun `max ac is synthesized on the Cherokee`() =
+        assertEquals(MaxAcKind.SYNTHESIZED, Features.allYes(VehicleCatalog.bundled()[2621814]!!.table).maxAc)
+
+    @Test
+    fun `max ac is none without A-C or fan`() =
+        assertEquals(MaxAcKind.NONE, Features.allYes(CommandTable(mapOf(Command.TEMP_L_UP to 4))).maxAc)
 }

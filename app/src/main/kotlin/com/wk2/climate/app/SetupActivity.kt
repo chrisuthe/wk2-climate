@@ -9,24 +9,29 @@ import android.provider.Settings
 import android.util.Log
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -35,23 +40,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import com.wk2.climate.bus.AirflowMode
 import com.wk2.climate.bus.CanbusId
 import com.wk2.climate.bus.ClimateState
+import com.wk2.climate.bus.FanTarget
 import com.wk2.climate.bus.Features
+import com.wk2.climate.bus.Nudge
+import com.wk2.climate.bus.Preset
+import com.wk2.climate.bus.PresetItem
 import com.wk2.climate.bus.Question
+import com.wk2.climate.bus.RuleSide
 import com.wk2.climate.bus.SavedVehicle
+import com.wk2.climate.bus.SeatSide
+import com.wk2.climate.bus.SeatTarget
+import com.wk2.climate.bus.TempTarget
 import com.wk2.climate.bus.Vehicle
 import com.wk2.climate.bus.VehicleCatalog
 import com.wk2.climate.bus.VehicleStatus
+import com.wk2.climate.bus.available
 import com.wk2.climate.bus.questionsFor
 import com.wk2.climate.bus.resolveVehicle
 import com.wk2.climate.design.Dimens
 import com.wk2.climate.design.Palette
+import com.wk2.climate.design.ThemeMode
 import com.wk2.climate.design.Type
 import com.wk2.climate.ui.bar.ClimateBar
+import com.wk2.climate.ui.holdRepeatTarget
 import com.wk2.climate.ui.rememberPressState
 import com.wk2.climate.ui.target
 
@@ -89,11 +108,15 @@ class SetupActivity : ComponentActivity() {
     private var jumpedToSettings = false
 
     private lateinit var store: VehicleStore
+    private lateinit var themeStore: ThemeStore
+    private lateinit var autoStore: AutoClimateStore
     private val catalog by lazy { VehicleCatalog.bundled() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = VehicleStore(this)
+        themeStore = ThemeStore(this)
+        autoStore = AutoClimateStore(this)
         setContent { SetupScreen() }
     }
 
@@ -210,28 +233,47 @@ class SetupActivity : ComponentActivity() {
                 val questions = questionsFor(status.vehicle.table)
                 Ask(palette, status.vehicle, questions, status.features.answers, status.pending.first())
             } else {
-                Mono(palette, getString(R.string.setup_your_car))
-                Spacer(Modifier.height(10.dp))
-                BasicText(status.vehicle.displayName, style = Type.panelTitle.copy(color = palette.ink))
-                Spacer(Modifier.height(18.dp))
-                BasicText(getString(R.string.setup_ready_body), style = Type.panelStatus.copy(color = palette.inkMuted))
-                Spacer(Modifier.height(24.dp))
-                for (q in questionsFor(status.vehicle.table)) {
-                    val on = status.features.answers[q] == true
-                    SwitchRow(palette, getString(q.label), on) {
-                        store.update { it.withAnswer(status.vehicle.id, q, !on) }
-                    }
-                    Spacer(Modifier.height(Dimens.tileGap))
-                }
-                Spacer(Modifier.height(26.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.tileGap)) {
-                    BigButton(palette, getString(R.string.setup_ask_again), filled = false, modifier = Modifier.weight(1f)) {
-                        onConfirm()
-                        store.update { it.askAgain(status.vehicle.id) }
-                    }
-                    // Every switch saves as it is flipped, so this only closes.
-                    BigButton(palette, getString(R.string.setup_done), filled = true, modifier = Modifier.weight(1f)) {
-                        finish()
+                // The editor replaces the page; BACK returns to it.
+                var editing by remember { mutableStateOf<RuleSide?>(null) }
+                BackHandler(enabled = editing != null) { editing = null }
+                // Scrolls: with auto climate added it no longer fits the screen.
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    val side = editing
+                    if (side != null) {
+                        PresetEditor(palette, status.features, side, onDone = { editing = null })
+                    } else {
+                        Mono(palette, getString(R.string.setup_your_car))
+                        Spacer(Modifier.height(10.dp))
+                        BasicText(status.vehicle.displayName, style = Type.panelTitle.copy(color = palette.ink))
+                        Spacer(Modifier.height(18.dp))
+                        BasicText(getString(R.string.setup_ready_body), style = Type.panelStatus.copy(color = palette.inkMuted))
+                        Spacer(Modifier.height(24.dp))
+                        for (q in questionsFor(status.vehicle.table)) {
+                            val on = status.features.answers[q] == true
+                            SwitchRow(palette, getString(q.label), on) {
+                                store.update { it.withAnswer(status.vehicle.id, q, !on) }
+                            }
+                            Spacer(Modifier.height(Dimens.tileGap))
+                        }
+                        Spacer(Modifier.height(26.dp))
+                        Mono(palette, getString(R.string.setup_theme))
+                        Spacer(Modifier.height(10.dp))
+                        BasicText(getString(R.string.setup_theme_hint), style = Type.panelStatus.copy(color = palette.inkMuted))
+                        Spacer(Modifier.height(18.dp))
+                        ThemeRow(palette)
+                        Spacer(Modifier.height(26.dp))
+                        AutoClimateSection(palette, status.features, onEdit = { editing = it })
+                        Spacer(Modifier.height(26.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.tileGap)) {
+                            BigButton(palette, getString(R.string.setup_ask_again), filled = false, modifier = Modifier.weight(1f)) {
+                                onConfirm()
+                                store.update { it.askAgain(status.vehicle.id) }
+                            }
+                            // Every switch saves as it is flipped, so this only closes.
+                            BigButton(palette, getString(R.string.setup_done), filled = true, modifier = Modifier.weight(1f)) {
+                                finish()
+                            }
+                        }
                     }
                 }
             }
@@ -300,6 +342,7 @@ class SetupActivity : ComponentActivity() {
         // layout, not of the car.
         Box(Modifier.size(Dimens.barWidth * PREVIEW_SCALE, Dimens.barHeight * PREVIEW_SCALE)) {
             ClimateBar(
+                palette = Palette.forNight(ClimateState.EMPTY.isNight),
                 state = ClimateState.EMPTY,
                 features = preview,
                 onCommand = {},
@@ -371,9 +414,9 @@ class SetupActivity : ComponentActivity() {
         }
     }
 
-    /** One answer as a switch. The whole 96dp row is the target. */
+    /** One answer as a switch. The whole 96dp row is the target; a disabled row is faint and inert. */
     @Composable
-    private fun SwitchRow(palette: Palette, label: String, on: Boolean, onToggle: () -> Unit) {
+    private fun SwitchRow(palette: Palette, label: String, on: Boolean, enabled: Boolean = true, onToggle: () -> Unit) {
         val (interaction, pressed) = rememberPressState()
         val shape = RoundedCornerShape(Dimens.radiusTile)
         val pill = RoundedCornerShape(50)
@@ -383,11 +426,15 @@ class SetupActivity : ComponentActivity() {
                 .height(Dimens.minTarget)
                 .background(if (pressed.value) palette.surfaceRaised else palette.surface, shape)
                 .border(Dimens.controlBorderWidth, palette.borderControl, shape)
-                .target(interaction, onClick = onToggle)
+                .target(interaction, enabled = enabled, onClick = onToggle)
                 .padding(horizontal = 28.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BasicText(label, style = Type.menuLabel.copy(color = palette.ink), modifier = Modifier.weight(1f))
+            BasicText(
+                label,
+                style = Type.menuLabel.copy(color = if (enabled) palette.ink else palette.inkFaint),
+                modifier = Modifier.weight(1f),
+            )
             Box(
                 Modifier
                     .size(width = 76.dp, height = 40.dp)
@@ -404,7 +451,263 @@ class SetupActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * The theme for the bar, the panel and the seat menus, as three segments.
+     * This screen itself stays night; it is not what the choice is about.
+     */
+    @Composable
+    private fun ThemeRow(palette: Palette) {
+        val mode by themeStore.mode.collectAsState()
+        val shape = RoundedCornerShape(Dimens.radiusTile)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(Dimens.minTarget)
+                // Clipped, as the panel's FRONT | REAR toggle is: the segments
+                // fill square and the row rounds them, so the selected one has
+                // no notches where its corners would meet the border.
+                .clip(shape)
+                .border(Dimens.controlBorderWidth, palette.borderControl, shape),
+        ) {
+            for (m in ThemeMode.entries) {
+                val (interaction, pressed) = rememberPressState()
+                val selected = m == mode
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(
+                            when {
+                                selected -> palette.accent
+                                pressed.value -> palette.surfaceRaised
+                                else -> Color.Transparent
+                            },
+                        )
+                        .target(interaction) { themeStore.set(m) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        getString(m.label),
+                        style = Type.menuLabel.copy(color = if (selected) palette.accentInk else palette.ink),
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * AUTO CLIMATE AT START: the hot rule, then the cold rule, each a switch,
+     * a threshold and its preset. A threshold only moves within
+     * `AutoClimateConfig.range`, so the two rules can never overlap.
+     */
+    @Composable
+    private fun AutoClimateSection(palette: Palette, features: Features, onEdit: (RuleSide) -> Unit) {
+        val config by autoStore.config.collectAsState()
+        // The note under a rule whose threshold moved when it was turned on, until the next change.
+        var nudge by remember { mutableStateOf<Nudge?>(null) }
+        Mono(palette, getString(R.string.setup_auto_title))
+        Spacer(Modifier.height(10.dp))
+        BasicText(getString(R.string.setup_auto_hint), style = Type.panelStatus.copy(color = palette.inkMuted))
+        Spacer(Modifier.height(18.dp))
+        for (side in RuleSide.entries) {
+            val rule = config.rule(side)
+            val range = config.range(side)
+            SwitchRow(palette, getString(side.ruleLabel), rule.enabled) {
+                var moved: Nudge? = null
+                autoStore.update { c -> c.withEnabled(side, !c.rule(side).enabled).also { moved = it.second }.first }
+                nudge = moved
+            }
+            Spacer(Modifier.height(Dimens.tileGap))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.tileGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Stepper(
+                    palette,
+                    getString(R.string.setup_auto_degrees, rule.thresholdF),
+                    canDown = rule.thresholdF > range.first,
+                    canUp = rule.thresholdF < range.last,
+                    modifier = Modifier.weight(1f),
+                ) { step ->
+                    nudge = null
+                    autoStore.update { c -> c.withThreshold(side, c.rule(side).thresholdF + step) }
+                }
+                BigButton(palette, getString(R.string.setup_auto_edit), filled = false, modifier = Modifier.width(240.dp)) {
+                    onEdit(side)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            BasicText(summary(rule.preset, features), style = Type.panelStatus.copy(color = palette.inkMuted))
+            nudge?.takeIf { it.side == side }?.let {
+                Spacer(Modifier.height(6.dp))
+                BasicText(getString(R.string.setup_auto_nudged, it.movedToF), style = Type.panelStatus.copy(color = palette.ink))
+            }
+            Spacer(Modifier.height(26.dp))
+        }
+    }
+
+    /** The ticked items this car can do, as one line. */
+    private fun summary(preset: Preset, features: Features): String =
+        preset.ticked().filter { it.available(features) }
+            .joinToString(" \u00B7 ") { getString(it.label) }
+            .ifEmpty { getString(R.string.setup_auto_nothing) }
+
+    /**
+     * One rule's preset, full page. A row per item this car has; switching one
+     * on shows its value, and a row a macro already sets is faint and says so.
+     * Every change saves as it is made, like the rest of this screen.
+     */
+    @Composable
+    private fun PresetEditor(palette: Palette, features: Features, side: RuleSide, onDone: () -> Unit) {
+        val config by autoStore.config.collectAsState()
+        val preset = config.rule(side).preset
+        val set = { p: Preset -> autoStore.update { it.withPreset(side, p) } }
+        Mono(palette, getString(side.editTitle))
+        Spacer(Modifier.height(10.dp))
+        BasicText(getString(R.string.setup_auto_edit_hint), style = Type.panelStatus.copy(color = palette.inkMuted))
+        Spacer(Modifier.height(24.dp))
+        for (item in PresetItem.entries.filter { it.available(features) }) {
+            val owner = preset.ownedBy(item)
+            val on = item in preset.ticked()
+            SwitchRow(palette, getString(item.label), on, enabled = owner == null) { set(preset.toggled(item, features)) }
+            if (owner != null) {
+                Spacer(Modifier.height(6.dp))
+                BasicText(
+                    getString(R.string.setup_auto_owned, getString(owner.label)),
+                    style = Type.panelStatus.copy(color = palette.inkFaint),
+                )
+            } else if (on) {
+                Spacer(Modifier.height(10.dp))
+                ItemValue(palette, features, item, preset, set)
+            }
+            Spacer(Modifier.height(Dimens.tileGap))
+        }
+        Spacer(Modifier.height(26.dp))
+        BigButton(palette, getString(R.string.setup_done), filled = true, onClick = onDone)
+    }
+
+    /** The value control for a switched-on item; the macros and toggles have none. */
+    @Composable
+    private fun ItemValue(palette: Palette, features: Features, item: PresetItem, preset: Preset, set: (Preset) -> Unit) {
+        when (item) {
+            PresetItem.TEMPERATURE -> {
+                val options = TEMP_OPTIONS
+                val i = options.indexOf(preset.temperature).coerceAtLeast(0)
+                Stepper(palette, tempLabel(options[i]), canDown = i > 0, canUp = i < options.lastIndex) { step ->
+                    set(preset.copy(temperature = options[(i + step).coerceIn(0, options.lastIndex)]))
+                }
+            }
+            PresetItem.FAN -> {
+                val options = if (FanTarget.Auto.available(features)) listOf(FanTarget.Auto) + FAN_LEVELS else FAN_LEVELS
+                Segments(
+                    palette,
+                    options.map { if (it is FanTarget.Level) it.step.toString() else getString(R.string.setup_auto_fan_auto) },
+                    selected = options.indexOf(preset.fan),
+                ) { set(preset.copy(fan = options[it])) }
+            }
+            PresetItem.AIRFLOW -> Segments(
+                palette,
+                AIRFLOW_OPTIONS.map { getString(it.label) },
+                selected = AIRFLOW_OPTIONS.indexOf(preset.airflow),
+            ) { set(preset.copy(airflow = AIRFLOW_OPTIONS[it])) }
+            PresetItem.DRIVER_SEAT, PresetItem.PASSENGER_SEAT -> {
+                val seat = if (item == PresetItem.DRIVER_SEAT) SeatSide.DRIVER else SeatSide.PASSENGER
+                val options = SeatTarget.entries.filter { it.available(seat, features) }
+                val current = if (seat == SeatSide.DRIVER) preset.driverSeat else preset.passengerSeat
+                Segments(palette, options.map { getString(it.label) }, selected = options.indexOf(current)) {
+                    set(if (seat == SeatSide.DRIVER) preset.copy(driverSeat = options[it]) else preset.copy(passengerSeat = options[it]))
+                }
+            }
+            PresetItem.MAX_AC, PresetItem.FRONT_DEFROST, PresetItem.REAR_DEFROST, PresetItem.WHEEL_HEAT -> Unit
+        }
+    }
+
+    private fun tempLabel(t: TempTarget): String = when (t) {
+        TempTarget.Lo -> getString(R.string.setup_auto_temp_lo)
+        TempTarget.Hi -> getString(R.string.setup_auto_temp_hi)
+        is TempTarget.Degrees -> getString(R.string.setup_auto_degrees, t.f)
+    }
+
+    /** A value between - and +, each key a 96dp target that repeats while held. */
+    @Composable
+    private fun Stepper(
+        palette: Palette,
+        value: String,
+        canDown: Boolean,
+        canUp: Boolean,
+        modifier: Modifier = Modifier.fillMaxWidth(),
+        onStep: (Int) -> Unit,
+    ) {
+        val shape = RoundedCornerShape(Dimens.radiusTile)
+        Row(
+            modifier
+                .height(Dimens.minTarget)
+                .clip(shape)
+                .border(Dimens.controlBorderWidth, palette.borderControl, shape),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StepKey(palette, "\u2212", canDown) { onStep(-1) }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                BasicText(value, style = Type.menuLabel.copy(color = palette.ink))
+            }
+            StepKey(palette, "+", canUp) { onStep(+1) }
+        }
+    }
+
+    @Composable
+    private fun StepKey(palette: Palette, label: String, enabled: Boolean, onFire: () -> Unit) {
+        val (interaction, pressed) = rememberPressState()
+        Box(
+            Modifier
+                .size(Dimens.minTarget)
+                .background(if (pressed.value && enabled) palette.surfaceRaised else Color.Transparent)
+                .holdRepeatTarget(interaction, enabled = enabled, onFire = onFire),
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(label, style = Type.modeLabelLarge.copy(color = if (enabled) palette.ink else palette.inkFaint))
+        }
+    }
+
+    /** Equal segments in one clipped, bordered row, the selected one in accent -- as [ThemeRow]. */
+    @Composable
+    private fun Segments(palette: Palette, labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+        val shape = RoundedCornerShape(Dimens.radiusTile)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(Dimens.minTarget)
+                .clip(shape)
+                .border(Dimens.controlBorderWidth, palette.borderControl, shape),
+        ) {
+            labels.forEachIndexed { i, label ->
+                val (interaction, pressed) = rememberPressState()
+                val isSelected = i == selected
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(
+                            when {
+                                isSelected -> palette.accent
+                                pressed.value -> palette.surfaceRaised
+                                else -> Color.Transparent
+                            },
+                        )
+                        .target(interaction) { onSelect(i) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(label, style = Type.menuLabel.copy(color = if (isSelected) palette.accentInk else palette.ink))
+                }
+            }
+        }
+    }
+
     private companion object {
+        private val TEMP_OPTIONS: List<TempTarget> =
+            listOf(TempTarget.Lo) + (TempTarget.MIN_F..TempTarget.MAX_F).map { TempTarget.Degrees(it) } + TempTarget.Hi
+        private val FAN_LEVELS: List<FanTarget> = (1..7).map { FanTarget.Level(it) }
+        private val AIRFLOW_OPTIONS = listOf(AirflowMode.FACE, AirflowMode.FACE_FEET, AirflowMode.FEET, AirflowMode.FEET_GLASS)
         private const val TAG = "SetupActivity"
         private const val PREVIEW_SCALE = 0.8f
         private val BUTTON_HEIGHT = 120.dp
@@ -437,6 +740,13 @@ private val Question.hint: Int
         Question.REAR_CLIMATE -> R.string.setup_q_rear_climate_hint
     }
 
+private val ThemeMode.label: Int
+    get() = when (this) {
+        ThemeMode.AUTO -> R.string.setup_theme_auto
+        ThemeMode.LIGHT -> R.string.setup_theme_light
+        ThemeMode.DARK -> R.string.setup_theme_dark
+    }
+
 private val Question.label: Int
     get() = when (this) {
         Question.SEAT_HEAT -> R.string.setup_label_seat_heat
@@ -445,3 +755,66 @@ private val Question.label: Int
         Question.DUAL_ZONE -> R.string.setup_label_dual_zone
         Question.REAR_CLIMATE -> R.string.setup_label_rear_climate
     }
+
+private val RuleSide.ruleLabel: Int
+    get() = when (this) {
+        RuleSide.HOT -> R.string.setup_auto_hot
+        RuleSide.COLD -> R.string.setup_auto_cold
+    }
+
+private val RuleSide.editTitle: Int
+    get() = when (this) {
+        RuleSide.HOT -> R.string.setup_auto_edit_hot
+        RuleSide.COLD -> R.string.setup_auto_edit_cold
+    }
+
+private val PresetItem.label: Int
+    get() = when (this) {
+        PresetItem.TEMPERATURE -> R.string.setup_auto_item_temperature
+        PresetItem.FAN -> R.string.setup_auto_item_fan
+        PresetItem.AIRFLOW -> R.string.setup_auto_item_airflow
+        PresetItem.MAX_AC -> R.string.setup_auto_item_max_ac
+        PresetItem.FRONT_DEFROST -> R.string.setup_auto_item_front_defrost
+        PresetItem.REAR_DEFROST -> R.string.setup_auto_item_rear_defrost
+        PresetItem.DRIVER_SEAT -> R.string.setup_auto_item_driver_seat
+        PresetItem.PASSENGER_SEAT -> R.string.setup_auto_item_passenger_seat
+        PresetItem.WHEEL_HEAT -> R.string.setup_auto_item_wheel_heat
+    }
+
+private val AirflowMode.label: Int
+    get() = when (this) {
+        AirflowMode.FACE -> R.string.setup_auto_airflow_face
+        AirflowMode.FACE_FEET -> R.string.setup_auto_airflow_face_feet
+        AirflowMode.FEET -> R.string.setup_auto_airflow_feet
+        else -> R.string.setup_auto_airflow_feet_glass
+    }
+
+private val SeatTarget.label: Int
+    get() = when (this) {
+        SeatTarget.HEAT_LOW -> R.string.setup_auto_seat_heat_low
+        SeatTarget.HEAT_HIGH -> R.string.setup_auto_seat_heat_high
+        SeatTarget.COOL_LOW -> R.string.setup_auto_seat_cool_low
+        SeatTarget.COOL_HIGH -> R.string.setup_auto_seat_cool_high
+    }
+
+/**
+ * [item] switched on with a starting value (72 F, AUTO or else fan 3, face,
+ * the seat's first choice), or switched off.
+ */
+private fun Preset.toggled(item: PresetItem, features: Features): Preset = when (item) {
+    PresetItem.TEMPERATURE -> copy(temperature = if (temperature == null) TempTarget.Degrees(72) else null)
+    PresetItem.FAN -> copy(
+        fan = if (fan != null) null else if (FanTarget.Auto.available(features)) FanTarget.Auto else FanTarget.Level(3),
+    )
+    PresetItem.AIRFLOW -> copy(airflow = if (airflow == null) AirflowMode.FACE else null)
+    PresetItem.MAX_AC -> copy(maxAc = !maxAc)
+    PresetItem.FRONT_DEFROST -> copy(frontDefrost = !frontDefrost)
+    PresetItem.REAR_DEFROST -> copy(rearDefrost = !rearDefrost)
+    PresetItem.WHEEL_HEAT -> copy(wheelHeat = !wheelHeat)
+    PresetItem.DRIVER_SEAT -> copy(
+        driverSeat = if (driverSeat != null) null else SeatTarget.entries.first { it.available(SeatSide.DRIVER, features) },
+    )
+    PresetItem.PASSENGER_SEAT -> copy(
+        passengerSeat = if (passengerSeat != null) null else SeatTarget.entries.first { it.available(SeatSide.PASSENGER, features) },
+    )
+}

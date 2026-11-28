@@ -1,7 +1,12 @@
 package com.wk2.climate.app
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.content.IntentFilter
 import android.graphics.Insets
 import android.graphics.PixelFormat
 import android.os.Build
@@ -13,10 +18,14 @@ import android.view.KeyEvent
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseIn
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -26,25 +35,37 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import com.wk2.climate.bus.AutoClimateStart
 import com.wk2.climate.bus.CanbusId
-import com.wk2.climate.bus.ClimateState
+import com.wk2.climate.bus.Command
 import com.wk2.climate.bus.ConnectionGate.followConnection
 import com.wk2.climate.bus.Features
+import com.wk2.climate.bus.MaxAcKind
+import com.wk2.climate.bus.MaxTap
 import com.wk2.climate.bus.NavBarWatch
+import com.wk2.climate.bus.Outcome
+import com.wk2.climate.bus.OutsideTemp
+import com.wk2.climate.bus.RuleSide
 import com.wk2.climate.bus.SeatSlot
 import com.wk2.climate.bus.RefreshRetry
 import com.wk2.climate.bus.SeatMenuLatch
 import com.wk2.climate.bus.SeatSide
+import com.wk2.climate.bus.StartDetector
+import com.wk2.climate.bus.StopReason
 import com.wk2.climate.bus.Signal
+import com.wk2.climate.bus.SynthMaxAc
 import com.wk2.climate.bus.SyuVehicleBus
-import com.wk2.climate.bus.TempUnit
 import com.wk2.climate.bus.VehicleCatalog
 import com.wk2.climate.bus.VehicleStatus
 import com.wk2.climate.bus.resolveVehicle
 import com.wk2.climate.design.Dimens
 import com.wk2.climate.design.Palette
+import com.wk2.climate.ui.OverlayDensity
 import com.wk2.climate.ui.bar.ClimateBar
 import com.wk2.climate.ui.bar.SeatMenu
 import com.wk2.climate.ui.bar.seatMenuHeight
@@ -52,9 +73,11 @@ import com.wk2.climate.ui.bar.seatMenuX
 import com.wk2.climate.ui.panel.ClimatePanel
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -63,6 +86,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
@@ -88,7 +112,36 @@ class ClimateBarService : AccessibilityService() {
 
     private lateinit var bus: SyuVehicleBus
     private lateinit var barHost: ComposeOverlayHost
+
+    /**
+     * What every overlay draws at, and what every pixel size here is computed
+     * with: the device's own density, whatever Android's *Smallest width* or
+     * font size is set to (issue #10). See `OverlayDensity`.
+     */
+    private val fixedDensity: Density = OverlayDensity.fixed(DisplayMetrics.DENSITY_DEVICE_STABLE)
+
+    private fun px(dp: Dp): Int = (dp.value * fixedDensity.density).roundToInt()
     private lateinit var store: VehicleStore
+    private lateinit var themeStore: ThemeStore
+    private lateinit var autoStore: AutoClimateStore
+
+    /**
+     * The auto climate run in progress, and the flow that stops it. One at a
+     * time: a new start replaces the old run. See [followAutoClimate].
+     */
+    private var autoJob: Job? = null
+    private var autoStop: MutableStateFlow<StopReason?>? = null
+
+    /**
+     * Synthesized MAX A/C, on a car without the command: the saved record, the
+     * engage or restore in progress and the flow that stops it, and the debug
+     * switch that makes the WK2 use it too. See [onSynthMax].
+     */
+    private lateinit var maxStore: MaxAcStore
+    private var synthJob: Job? = null
+    private var synthStop: MutableStateFlow<StopReason?>? = null
+    private val forceSynthMax = MutableStateFlow(false)
+    private var synthMaxReceiver: BroadcastReceiver? = null
     private val catalog by lazy { VehicleCatalog.bundled() }
 
     /**
@@ -205,8 +258,12 @@ class ClimateBarService : AccessibilityService() {
     override fun onServiceConnected() {
         teardown()
         bus = SyuVehicleBus(this).also { it.connect() }
-        barHost = ComposeOverlayHost(this)
+        barHost = ComposeOverlayHost(this, fixedDensity)
         store = VehicleStore(this)
+        themeStore = ThemeStore(this)
+        autoStore = AutoClimateStore(this)
+        maxStore = MaxAcStore(this)
+        registerSynthMaxSwitch()
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also {
             scope = it
             status = store.saved
@@ -216,6 +273,8 @@ class ClimateBarService : AccessibilityService() {
             // suspension at once, so the bus holds the table before the bar
             // can be shown and tapped.
             it.launch { followVehicle() }
+            it.launch { followAutoClimate() }
+            it.launch { followSynthMax() }
             it.launch { recordCanbusId() }
             it.launch { followBus() }
             // The *same* scope, so teardown() cancels this with everything
@@ -324,6 +383,176 @@ class ClimateBarService : AccessibilityService() {
 
     /** The ready vehicle's features, or null while there is none. */
     private fun readyFeatures(): Features? = (status.value as? VehicleStatus.Ready)?.features
+
+    /**
+     * Every command from the bar, the panel and the seat menus goes through
+     * here. A climate command (module 7) is the driver taking over, so it
+     * stops an auto climate run first. Volume is not, and nor is opening the
+     * panel or a menu: those never reach this.
+     */
+    private fun driverSend(command: Command) {
+        if (command.module == Signal.MODULE_CANBUS) autoStop?.let { it.value = StopReason.DRIVER }
+        val features = readyFeatures()
+        if (command == Command.MAX_AC && features != null && maxKind(features, forceSynthMax.value) == MaxAcKind.SYNTHESIZED) {
+            onSynthMax(features)
+            return
+        }
+        if (command.module == Signal.MODULE_CANBUS) synthStop?.let { it.value = StopReason.DRIVER }
+        bus.send(command)
+    }
+
+    /** The car's MAX A/C kind, with the debug switch turning the WK2's native MAX into a synthesized one. */
+    private fun maxKind(features: Features, force: Boolean): MaxAcKind =
+        if (force && features.maxAc == MaxAcKind.NATIVE) MaxAcKind.SYNTHESIZED else features.maxAc
+
+    /**
+     * A MAX tap on a car whose MAX is synthesized: engage, or restore what MAX
+     * found, or nothing while one of those is still running. One run at a
+     * time, in the connection's scope. A restore always clears the record,
+     * even if it was stopped part way: the driver has taken over either way.
+     */
+    private fun onSynthMax(features: Features) {
+        val scope = scope ?: return
+        val record = maxStore.record.value
+        when (SynthMaxAc.onTap(engaged = record != null, running = synthJob?.isActive == true)) {
+            MaxTap.IGNORE -> Log.i(TAG, "synthesized MAX: tap ignored, a run is in progress")
+            MaxTap.ENGAGE -> {
+                val stop = MutableStateFlow<StopReason?>(null)
+                synthStop = stop
+                synthJob = scope.launch {
+                    Log.i(TAG, "synthesized MAX: engage")
+                    val engaged = SynthMaxAc.engage(bus, features, stop)
+                    if (engaged != null) {
+                        maxStore.set(engaged)
+                        Log.i(TAG, "synthesized MAX: engaged, before=${engaged.before} atMax=${engaged.atMax}")
+                    } else {
+                        Log.i(TAG, "synthesized MAX: engage stopped (${stop.value})")
+                    }
+                }
+            }
+            MaxTap.RESTORE -> {
+                val stop = MutableStateFlow<StopReason?>(null)
+                synthStop = stop
+                synthJob = scope.launch {
+                    Log.i(TAG, "synthesized MAX: restore ${record?.before}")
+                    val done = SynthMaxAc.restore(bus, features, checkNotNull(record), stop)
+                    maxStore.set(null)
+                    Log.i(TAG, "synthesized MAX: ${if (done) "restored" else "restore stopped (${stop.value})"}")
+                }
+            }
+        }
+    }
+
+    /**
+     * Ends a synthesized MAX that the car has left -- a value MAX set is now
+     * reported differently -- without restoring: the driver has taken over.
+     * Judged only between runs, and only once every compared signal has been
+     * reported, so a record saved before a restart survives until the climate
+     * frames arrive. A lost bus or the ignition going off stops a run in
+     * progress, as for auto climate.
+     */
+    private suspend fun followSynthMax() = coroutineScope {
+        launch {
+            bus.connected.collect { up -> if (!up) synthStop?.let { it.value = StopReason.DISCONNECTED } }
+        }
+        launch {
+            bus.state.map { it.accOn }.distinctUntilChanged().filterNotNull().collect { on ->
+                if (!on) synthStop?.let { it.value = StopReason.ACC_OFF }
+            }
+        }
+        combine(bus.state, maxStore.record) { s, r -> s to r }.collect { (s, r) ->
+            if (r == null || synthJob?.isActive == true || r.verdict(s) != false) return@collect
+            val changed = r.atMax.keys.filter { s[it] != r.atMax[it] }
+            Log.i(TAG, "synthesized MAX: ended without restoring, ${changed.joinToString { it.name }} changed")
+            maxStore.set(null)
+        }
+    }
+
+    /**
+     * `adb shell am broadcast -a com.android.wk2climate.SYNTH_MAX --ez on true`
+     * makes a car with native MAX use the synthesized one until the service
+     * restarts -- the only way to try it on the WK2. Guarded by `DUMP`, which
+     * the shell holds and installed apps do not, as the probe's receivers are.
+     */
+    private fun registerSynthMaxSwitch() {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                forceSynthMax.value = intent.getBooleanExtra("on", false)
+                Log.i(TAG, "synthesized MAX debug switch: ${forceSynthMax.value}")
+            }
+        }
+        val filter = IntentFilter(ACTION_SYNTH_MAX)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(receiver, filter, Manifest.permission.DUMP, null, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter, Manifest.permission.DUMP, null)
+        }
+        synthMaxReceiver = receiver
+    }
+
+    /**
+     * Auto climate at start. [StartDetector] decides which ACC reports are a
+     * start; each start runs [AutoClimateStart] in a child of the connection's
+     * scope, so teardown cancels it with everything else. ACC off and a lost
+     * bus stop a run through its stop flow, which lets it report how far it
+     * got instead of vanishing.
+     *
+     * Every ACC change is logged: whether this registration receives code 50
+     * at all is the first thing to prove on the vehicle.
+     */
+    private suspend fun followAutoClimate() = coroutineScope {
+        val uptime = SystemClock.elapsedRealtime()
+        val detector = StartDetector(uptimeAtConnectMs = uptime)
+        launch {
+            bus.connected.collect { up -> if (!up) autoStop?.let { it.value = StopReason.DISCONNECTED } }
+        }
+        var previous: Boolean? = null
+        bus.state.map { it.accOn }.distinctUntilChanged().filterNotNull().collect { on ->
+            Log.i(TAG, "ACC ${if (on) "on" else "off"}")
+            if (!on) autoStop?.let { it.value = StopReason.ACC_OFF }
+            val why = if (previous == false) "ACC 0->1" else "ACC on after boot, uptime ${uptime / 1000}s at connect"
+            previous = on
+            if (!detector.onAcc(if (on) 1 else 0)) return@collect
+            Log.i(TAG, "auto climate: start ($why)")
+            startAutoClimate()
+        }
+    }
+
+    private fun CoroutineScope.startAutoClimate() {
+        val features = readyFeatures()
+        if (features == null) {
+            Log.i(TAG, "auto climate: start ignored, vehicle not ready")
+            return
+        }
+        autoStop?.let { it.value = StopReason.ACC_OFF }
+        autoJob?.cancel()
+        val stop = MutableStateFlow<StopReason?>(null)
+        autoStop = stop
+        autoJob = launch {
+            val outcome = AutoClimateStart.run(bus, features, autoStore.config.value, stop)
+            Log.i(TAG, "auto climate: $outcome")
+            toast(outcome)
+            if (autoStop === stop) autoStop = null
+        }
+    }
+
+    private fun toast(outcome: Outcome) {
+        val side = { s: RuleSide -> getString(if (s == RuleSide.HOT) R.string.auto_side_hot else R.string.auto_side_cold) }
+        val text = when (outcome) {
+            is Outcome.Applied -> if (outcome.skipped.isEmpty()) {
+                getString(R.string.auto_applied, side(outcome.side), outcome.outsideF)
+            } else {
+                getString(R.string.auto_applied_skipped, side(outcome.side), outcome.outsideF, outcome.skipped.size)
+            }
+            is Outcome.Stopped -> getString(
+                if (outcome.reason == StopReason.DRIVER) R.string.auto_stopped_driver else R.string.auto_stopped,
+            )
+            is Outcome.ClimateOff -> getString(R.string.auto_skipped_climate_off)
+            Outcome.NoOutsideTemp -> getString(R.string.auto_skipped_no_outside)
+            Outcome.Disabled, is Outcome.NoRule, is Outcome.NothingToApply -> return
+        }
+        Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+    }
 
     /**
      * What a dead bus costs us: both windows, panel first.
@@ -461,49 +690,56 @@ class ClimateBarService : AccessibilityService() {
     @Composable
     private fun BarContent() {
         val state by bus.state.collectAsState()
+        val theme by themeStore.mode.collectAsState()
         val vehicle by status.collectAsState()
         // The window is only added for a ready vehicle and removed when it
         // stops being one, so this is only ever empty for a frame.
         val features = (vehicle as? VehicleStatus.Ready)?.features ?: return
 
-        ClimateBar(
-            state = state,
-            features = features,
-            onCommand = { bus.send(it) },
-            // Both nav keys close the panel first when it is open.
-            //
-            // `performGlobalAction` dispatches to the *focused* app, and the
-            // panel window is FLAG_NOT_FOCUSABLE, so it is never the target --
-            // and a global action does not route through our own `onKeyEvent`
-            // either. Measured on the vehicle: with the panel open, BACK went
-            // to the app underneath and the panel stayed put.
-            //
-            // HOME gets the same treatment for a different reason: going home
-            // while the panel is up would leave our panel covering the
-            // launcher.
-            //
-            // The bar's BACK closes the seat menu too. It is already an
-            // outside touch on the menu window, but spec §4 lists BACK as a
-            // close route in its own right, so it is stated here rather than
-            // left to touch geometry.
-            onHome = {
-                closeSeatMenu()
-                requestPanelClose()
-                performGlobalAction(GLOBAL_ACTION_HOME)
-            },
-            onBack = {
-                closeSeatMenu()
-                if (panelHost != null) requestPanelClose()
-                else performGlobalAction(GLOBAL_ACTION_BACK)
-            },
-            panelOpen = panelOpen.value,
-            onToggleClimate = {
-                closeSeatMenu()
-                if (panelOpen.value) requestPanelClose() else openPanel()
-            },
-            seatMenuOpen = seatMenu.value,
-            onSeatButton = ::onSeatButton,
-        )
+        val palette = Palette.forMode(theme, state.isNight)
+        // The window can be taller than the bar (see barWindowHeightPx): the
+        // bar sits at the bottom and the rest is plain bar surface.
+        Box(Modifier.fillMaxSize().background(palette.surface), contentAlignment = Alignment.BottomStart) {
+            ClimateBar(
+                palette = palette,
+                state = state,
+                features = features,
+                onCommand = { driverSend(it) },
+                // Both nav keys close the panel first when it is open.
+                //
+                // `performGlobalAction` dispatches to the *focused* app, and the
+                // panel window is FLAG_NOT_FOCUSABLE, so it is never the target --
+                // and a global action does not route through our own `onKeyEvent`
+                // either. Measured on the vehicle: with the panel open, BACK went
+                // to the app underneath and the panel stayed put.
+                //
+                // HOME gets the same treatment for a different reason: going home
+                // while the panel is up would leave our panel covering the
+                // launcher.
+                //
+                // The bar's BACK closes the seat menu too. It is already an
+                // outside touch on the menu window, but spec §4 lists BACK as a
+                // close route in its own right, so it is stated here rather than
+                // left to touch geometry.
+                onHome = {
+                    closeSeatMenu()
+                    requestPanelClose()
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                },
+                onBack = {
+                    closeSeatMenu()
+                    if (panelHost != null) requestPanelClose()
+                    else performGlobalAction(GLOBAL_ACTION_BACK)
+                },
+                panelOpen = panelOpen.value,
+                onToggleClimate = {
+                    closeSeatMenu()
+                    if (panelOpen.value) requestPanelClose() else openPanel()
+                },
+                seatMenuOpen = seatMenu.value,
+                onSeatButton = ::onSeatButton,
+            )
+        }
     }
 
     /**
@@ -558,7 +794,7 @@ class ClimateBarService : AccessibilityService() {
             panelOpen.value = true
             return
         }
-        val host = ComposeOverlayHost(this)
+        val host = ComposeOverlayHost(this, fixedDensity)
         panelHost = host
         panelClosing.value = false
         try {
@@ -645,7 +881,7 @@ class ClimateBarService : AccessibilityService() {
         when (val slot = readyFeatures()?.seatSlot(side)) {
             is SeatSlot.Direct -> {
                 closeSeatMenu()
-                bus.send(slot.command)
+                driverSend(slot.command)
             }
             is SeatSlot.Menu -> applySeatMenu(seatMenuLatch.onButtonTap(side, SystemClock.elapsedRealtime()))
             SeatSlot.None, null -> Unit
@@ -695,7 +931,7 @@ class ClimateBarService : AccessibilityService() {
             seatMenuLatch.close()
             return
         }
-        val host = ComposeOverlayHost(this)
+        val host = ComposeOverlayHost(this, fixedDensity)
         menuHost = host
         try {
             host.show(seatMenuWindowParams(side), onOutsideTouch = ::onMenuOutsideTouch) {
@@ -713,6 +949,7 @@ class ClimateBarService : AccessibilityService() {
     @Composable
     private fun SeatMenuContent(side: SeatSide) {
         val state by bus.state.collectAsState()
+        val theme by themeStore.mode.collectAsState()
         val vehicle by status.collectAsState()
         val features = (vehicle as? VehicleStatus.Ready)?.features ?: return
         // A forgotten menu sits over app content indefinitely otherwise. Scoped
@@ -724,11 +961,11 @@ class ClimateBarService : AccessibilityService() {
             closeSeatMenu()
         }
         SeatMenu(
-            palette = Palette.forNight(state.isNight),
+            palette = Palette.forMode(theme, state.isNight),
             side = side,
             state = state,
             features = features,
-            onCommand = { taps++; bus.send(it) },
+            onCommand = { taps++; driverSend(it) },
         )
     }
 
@@ -746,11 +983,10 @@ class ClimateBarService : AccessibilityService() {
      * coordinates with no limits.
      */
     private fun seatMenuWindowParams(side: SeatSide): WindowManager.LayoutParams {
-        val density = resources.displayMetrics.density
-        val width = (Dimens.seatMenuWidth.value * density).roundToInt()
-        val height = (seatMenuHeight(side, checkNotNull(readyFeatures())).value * density).roundToInt()
-        val left = (seatMenuX(side).value * density).roundToInt()
-        val top = displayHeightPx() - designBarHeightPx() - height
+        val width = px(Dimens.seatMenuWidth)
+        val height = px(seatMenuHeight(side, checkNotNull(readyFeatures())))
+        val left = px(seatMenuX(side))
+        val top = displayHeightPx() - barWindowHeightPx() - height
         Log.i(TAG, "seat menu window ($side): x=$left y=$top ${width}x${height}px")
         return WindowManager.LayoutParams(
             width,
@@ -772,7 +1008,10 @@ class ClimateBarService : AccessibilityService() {
     @Composable
     private fun PanelContent() {
         val state by bus.state.collectAsState()
+        val theme by themeStore.mode.collectAsState()
         val vehicle by status.collectAsState()
+        val maxRecord by maxStore.record.collectAsState()
+        val force by forceSynthMax.collectAsState()
         val features = (vehicle as? VehicleStatus.Ready)?.features ?: return
 
         // Screen 1d's entrance: 220ms ease-out translate-Y, the only animation
@@ -860,10 +1099,12 @@ class ClimateBarService : AccessibilityService() {
         }
 
         ClimatePanel(
+            palette = Palette.forMode(theme, state.isNight),
             state = state,
             features = features,
-            outsideF = outsideF(state),
-            onCommand = { bus.send(it) },
+            outsideF = OutsideTemp.outsideF(state[Signal.TEMP_OUT]),
+            maxAcActive = if (maxKind(features, force) == MaxAcKind.SYNTHESIZED) maxRecord != null else null,
+            onCommand = { driverSend(it) },
             onClose = { requestPanelClose() },
             // On `ClimatePanel`'s own modifier parameter, not a wrapper: it
             // adds no layout node, so the footer-pinning `BoxWithConstraints`
@@ -923,32 +1164,6 @@ class ClimateBarService : AccessibilityService() {
     }
 
     /**
-     * Outside temperature in whole degrees F, or null when we do not have it.
-     *
-     * `U_TEMP_OUT` packs tenths of a degree offset by 1000 into the low 16
-     * bits, with bit 28 as a validity flag. Verified against the head unit's
-     * own status bar on the vehicle: raw `0x10000744` -> 1860 tenths -> 86 F.
-     *
-     * Only trusted when the vehicle is reporting Fahrenheit. Whether
-     * `U_TEMP_OUT` is unit-scaled the way `TEMP_LEFT`/`TEMP_RIGHT` are is
-     * **unverified** — the vehicle observation above was taken with the unit
-     * set to Fahrenheit, so it does not distinguish the two. If it is scaled,
-     * a 30 C day would display as 30°F. So this fails safe rather than
-     * guessing.
-     *
-     * An invalid, out-of-range or non-Fahrenheit reading returns null, which
-     * screen 1d's header renders as an em dash. This used to also drive the
-     * bar's adaptive cells; those are gone, and the header is its only reader.
-     */
-    private fun outsideF(state: ClimateState): Int? {
-        if (state.tempUnit != TempUnit.FAHRENHEIT) return null
-        val raw = state[Signal.TEMP_OUT] ?: return null
-        if ((raw shr 28) and 1 != 1) return null
-        val f = ((raw and 0xFFFF) - 1000) / 10
-        return if (f in OUTSIDE_F_MIN..OUTSIDE_F_MAX) f else null
-    }
-
-    /**
      * The verified parameters for covering the factory bar.
      *
      * Measured on the vehicle: this lands exactly on `[0,1693][1080,1920]` as
@@ -957,18 +1172,19 @@ class ClimateBarService : AccessibilityService() {
      * enter the nav-bar region at all. Positioning from the TOP with an
      * absolute y sidesteps the negative-offset problem entirely.
      *
-     * The height is the *design's* bar height, not the framework's
-     * `navigation_bar_height`. The two coincide on the target ROM, but the
-     * dimen is a reserved-inset value and need not equal the bar the system
-     * draws — an emulator was observed reporting 56px against a 169px nav-bar
-     * window. Sizing the window from the framework would silently clip screen
-     * 2a to its top row on any hardware that disagrees, so we draw the bar at
-     * the size it is designed for and [warnIfNavInsetDisagrees] makes a
-     * mismatch a log line instead.
+     * The height is never less than the *design's* bar height, whatever the
+     * framework's `navigation_bar_height` says. The two coincide on the target
+     * ROM, but the dimen is a reserved-inset value and need not equal the bar
+     * the system draws — an emulator was observed reporting 56px against a
+     * 169px nav-bar window. Sizing the window from the framework alone would
+     * silently clip screen 2a to its top row on any hardware that disagrees,
+     * so [warnIfNavInsetDisagrees] makes a smaller dimen a log line instead. A
+     * *larger* one -- Android's display-size setting grows it -- is covered,
+     * see [barWindowHeightPx].
      */
     private fun barWindowParams(): WindowManager.LayoutParams {
-        val height = designBarHeightPx()
-        warnIfNavInsetDisagrees(height)
+        warnIfNavInsetDisagrees(designBarHeightPx())
+        val height = barWindowHeightPx()
         val top = displayHeightPx() - height
         Log.i(TAG, "bar window: y=$top height=$height display=${displayHeightPx()}px")
         return WindowManager.LayoutParams(
@@ -991,18 +1207,22 @@ class ClimateBarService : AccessibilityService() {
      * 2a is laid out against. Design rule 5 — the bar never grows — makes this
      * a fixed size, so the window must never be smaller than it.
      */
-    private fun designBarHeightPx(): Int =
-        (Dimens.barHeight.value * resources.displayMetrics.density).roundToInt()
+    private fun designBarHeightPx(): Int = px(Dimens.barHeight)
 
     /**
-     * Reads the framework's `navigation_bar_height` purely to compare.
-     *
-     * If it does not match the design height then this is not the hardware the
-     * bar was measured on, and the layout's assumptions — the 227px the whole
-     * of 2a is built to, which the handoff notes cannot be exceeded without
-     * root — no longer hold. That is worth a warning, and it is much better
-     * than the alternative symptom of rendering a fragment of the UI.
+     * The bar window's height: the design, or the whole navigation-bar area
+     * when Android's display-size setting has made that taller, so no strip of
+     * the factory bar shows -- or takes a tap -- above ours. [BarContent] draws
+     * the bar at its design size at the bottom.
      */
+    private fun barWindowHeightPx(): Int = OverlayDensity.barWindowHeightPx(designBarHeightPx(), navBarHeightPx())
+
+    /** The framework's `navigation_bar_height` at the current density, or null where there is none. */
+    private fun navBarHeightPx(): Int? {
+        val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else null
+    }
+
     /**
      * The **real** display height in pixels, system decor included.
      *
@@ -1029,17 +1249,54 @@ class ClimateBarService : AccessibilityService() {
         }
     }
 
+    /**
+     * Compares the framework's `navigation_bar_height` with the design height.
+     *
+     * Smaller means this is not the hardware the bar was measured on, and the
+     * layout's assumptions — the 227px the whole of 2a is built to, which the
+     * handoff notes cannot be exceeded without root — no longer hold. That is
+     * worth a warning, and much better than rendering a fragment of the UI.
+     * Larger is Android's display-size setting at work, and the window covers
+     * it ([barWindowHeightPx]).
+     */
     private fun warnIfNavInsetDisagrees(designHeightPx: Int) {
-        val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
-        if (id <= 0) return
-        val inset = resources.getDimensionPixelSize(id)
-        if (inset != designHeightPx) {
+        val inset = navBarHeightPx() ?: return
+        if (inset > designHeightPx) {
+            Log.i(
+                TAG,
+                "navigation_bar_height is ${inset}px, taller than the ${designHeightPx}px design " +
+                    "(display size setting?) -- covering it, with the bar at the bottom.",
+            )
+        } else if (inset < designHeightPx) {
             Log.w(
                 TAG,
                 "navigation_bar_height is ${inset}px but the bar is designed at " +
                     "${designHeightPx}px — drawing at the design size. This is not the " +
                     "hardware the bar was measured on; check what covers the factory bar.",
             )
+        }
+    }
+
+    /**
+     * Android's display-size setting can change while we run, and with it the
+     * navigation-bar area the bar window has to cover (issue #10). Nothing
+     * else re-measures the windows, so: close the seat menu and the climate
+     * window, and put the bar back at the new height. Our overlays still draw
+     * at [fixedDensity]; only where they sit changes.
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (scope == null || !::barHost.isInitialized) return
+        Log.i(
+            TAG,
+            "configuration changed: system ${newConfig.densityDpi}dpi, overlays at " +
+                "${DisplayMetrics.DENSITY_DEVICE_STABLE}dpi; re-placing the windows",
+        )
+        closeSeatMenu()
+        if (panelHost != null) closePanel()
+        if (barHost.isShowing) {
+            barHost.hide()
+            showBar()
         }
     }
 
@@ -1058,6 +1315,8 @@ class ClimateBarService : AccessibilityService() {
         // one.
         scope?.cancel()
         scope = null
+        synthMaxReceiver?.let { unregisterReceiver(it) }
+        synthMaxReceiver = null
         // The panel must not outlive the service either: its window is a
         // trusted overlay over the whole app area, and nothing else can remove
         // it once this instance is gone.
@@ -1132,15 +1391,13 @@ class ClimateBarService : AccessibilityService() {
          */
         const val BUS_GRACE_MS = 4_000L
 
+        const val ACTION_SYNTH_MAX = "com.android.wk2climate.SYNTH_MAX"
+
         /**
          * How often [navBarShown] is read. The factory bar takes about as
          * long to slide away, so ours goes at much the same moment; a read
          * is one call to the window manager.
          */
         const val NAV_BAR_POLL_MS = 250L
-
-        /** Sanity window for a decoded outside temperature. */
-        const val OUTSIDE_F_MIN = -60
-        const val OUTSIDE_F_MAX = 160
     }
 }

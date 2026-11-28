@@ -48,6 +48,9 @@ import com.wk2.climate.ui.target
  * vehicle that had said nothing. So while [live] is false the ink drops to
  * [Palette.inkMuted] too, exactly as `BarTopRow` does it, and the grid reads
  * as not-yet-live rather than as a working display of zeros.
+ *
+ * [maxAcActive], when not null, lights the MAX A/C tile instead of the car's
+ * own reading: a synthesized MAX has no reading for the car to report.
  */
 @Composable
 fun PanelMode(
@@ -58,6 +61,7 @@ fun PanelMode(
     onCommand: (Command) -> Unit,
     modifier: Modifier = Modifier,
     rows: List<List<Command>> = modeRows(features),
+    maxAcActive: Boolean? = null,
 ) {
     Column(modifier.fillMaxWidth()) {
         rows.forEachIndexed { index, row ->
@@ -69,7 +73,7 @@ fun PanelMode(
                 // weight(1f) on every present tile is what shares the row
                 // evenly once an absent one is dropped.
                 for (command in row) {
-                    ModeTileFor(palette, state, live, command, onCommand, Modifier.weight(1f))
+                    ModeTileFor(palette, state, live, command, onCommand, maxAcActive, Modifier.weight(1f))
                 }
             }
         }
@@ -84,6 +88,7 @@ private fun ModeTileFor(
     live: Boolean,
     command: Command,
     onCommand: (Command) -> Unit,
+    maxAcActive: Boolean?,
     modifier: Modifier,
 ) {
     when (command) {
@@ -112,7 +117,7 @@ private fun ModeTileFor(
         }
 
         Command.MAX_AC -> ModeTile(
-            palette, live, on = state.maxAcOn, height = Dimens.modeTileHeight,
+            palette, live, on = maxAcActive ?: state.maxAcOn, height = Dimens.modeTileHeight,
             activeFill = palette.cool, activeInk = palette.surface,
             onClick = { onCommand(Command.MAX_AC) }, modifier = modifier,
         ) { ink -> BasicText("MAX A/C", style = Type.modeLabelSmall.copy(color = ink)) }

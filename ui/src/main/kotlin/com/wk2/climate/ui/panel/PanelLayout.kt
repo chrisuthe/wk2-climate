@@ -3,6 +3,7 @@ package com.wk2.climate.ui.panel
 import com.wk2.climate.bus.AirflowMode
 import com.wk2.climate.bus.Command
 import com.wk2.climate.bus.Features
+import com.wk2.climate.bus.MaxAcKind
 
 /**
  * Screen 1d's sections, top to bottom. The header is not listed: it carries
@@ -36,10 +37,14 @@ fun panelSections(features: Features): List<PanelSectionId> = PanelSectionId.ent
  * evenly, so a missing tile never leaves a hole a finger could land in.
  *
  * SYNC needs no special case here: [Features.has] already refuses it on a
- * single-zone car.
+ * single-zone car. MAX A/C does: a car without the command still gets the tile
+ * when it can be synthesized ([Features.maxAc]).
  */
 fun modeRows(features: Features): List<List<Command>> =
-    MODE_ROWS.map { row -> row.filter { features.has(it) } }.filter { it.isNotEmpty() }
+    MODE_ROWS.map { row -> row.filter { present(features, it) } }.filter { it.isNotEmpty() }
+
+private fun present(features: Features, command: Command): Boolean =
+    if (command == Command.MAX_AC) features.maxAc != MaxAcKind.NONE else features.has(command)
 
 private val MODE_ROWS = listOf(
     listOf(Command.AUTO, Command.AC, Command.RECIRC, Command.MAX_AC),

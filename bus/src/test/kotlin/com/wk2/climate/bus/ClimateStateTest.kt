@@ -231,4 +231,15 @@ class ClimateStateTest {
         assertFalse(s.has(Signal.AUTO))
         assertFalse(s.acOn)
     }
+
+    @Test
+    fun `accOn is null until reported`() {
+        assertNull(ClimateState.EMPTY.accOn)
+    }
+
+    @Test
+    fun `accOn reads 1 as on and 0 as off`() {
+        assertEquals(true, ClimateState.of(Signal.ACC_ON to 1).accOn)
+        assertEquals(false, ClimateState.of(Signal.ACC_ON to 0).accOn)
+    }
 }

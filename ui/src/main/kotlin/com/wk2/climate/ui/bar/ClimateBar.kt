@@ -36,9 +36,13 @@ import com.wk2.climate.design.Palette
  * navigation column and the volume column do not depend on climate and stay
  * fully live: HOME and BACK are the only route a third-party app has to those
  * keys, and volume arrives on a different module entirely.
+ *
+ * [palette] is the caller's choice -- see `Palette.forMode`. Day and night
+ * differ in luminance only, never in layout, so muscle memory holds.
  */
 @Composable
 fun ClimateBar(
+    palette: Palette,
     state: ClimateState,
     features: Features,
     onCommand: (Command) -> Unit,
@@ -50,12 +54,6 @@ fun ClimateBar(
     onSeatButton: (SeatSide) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Day and night differ in luminance only, never in layout, so muscle
-    // memory holds. Driven by the vehicle's illumination signal, not a clock —
-    // and `isNight` is null until the vehicle reports one, which
-    // `Palette.forNight` renders as NIGHT on purpose. See it for why.
-    val palette = Palette.forNight(state.isNight)
-
     // One gate, read straight off bus state. Absence is whole-module here —
     // CANBUS silent — so per-flag nullability would carry no more information.
     val live = state.hasClimateData

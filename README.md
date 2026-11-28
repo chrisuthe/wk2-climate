@@ -9,7 +9,7 @@ functions at a 96dp minimum target and moves everything else one tap away onto a
 full-page climate view.
 
 **Status: built and running in the vehicle.** Both screens are implemented,
-reviewed and verified on hardware. 248 tests (176 bus, 60 ui, 12 tools).
+reviewed and verified on hardware. 347 tests (267 bus, 68 ui, 12 tools).
 
 ---
 
@@ -28,7 +28,12 @@ And the one screen that is a normal activity, reached from the launcher icon.
 Until the service is enabled it says so and deep-links to the toggle, because an
 app cannot grant itself accessibility. After that it names the car the head unit
 reports, asks the one-time setup questions, and then shows the answers as
-switches that can be changed later:
+switches that can be changed later, with a theme choice beneath them: AUTO
+follows the headlights (light with them off, dark with them on), LIGHT and
+DARK hold one palette whatever the car reports. Below that, auto climate at
+start applies a hot-day or a cold-day preset once each time the truck starts,
+chosen by the outside temperature; a preset sets only the controls you pick and
+leaves the rest as the truck has them:
 
 ![The setup screen](docs/screenshots/setup-screen.png)
 
@@ -153,7 +158,20 @@ Only cars whose vendor profile sends commands exactly the way the WK2's does are
 driven: the PA canbus family, 60 ids across Jeep, RAM, Dodge, Chrysler, GM and
 Ford. Every other car is left alone and keeps the factory bar. The list is on
 [wiki: Supported Vehicles](https://github.com/chrisuthe/7870-Projects/wiki/14-Supported-Vehicles);
-only the WK2 Grand Cherokee has been tested on a real vehicle.
+the WK2 Grand Cherokee has been tested on a real vehicle, and an owner has
+confirmed a 2019 Cherokee (KL) works fully ([#10](https://github.com/chrisuthe/wk2-climate/issues/10)).
+
+Only the Grand Cherokee has a native MAX A/C command. The rest of the family get
+a synthesized one: MAX A/C sets the fan to its top, the airflow to face, A/C and
+recirculation on and both temperatures to LO with ordinary commands, and a
+second press puts back what was there. Changing any of those yourself ends MAX
+without restoring. Not yet tried on a car without the native command; on a WK2,
+`adb shell am broadcast -a com.android.wk2climate.SYNTH_MAX --ez on true` makes
+the app use the synthesized version until it restarts.
+
+The bar, the climate window and the seat menus keep their size whatever
+Android's *Smallest width* developer setting or the system font size is set to,
+so other apps can be made bigger without skewing the climate controls.
 
 ## Install
 
