@@ -1,7 +1,11 @@
 package com.wk2.climate.app
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Insets
 import android.graphics.PixelFormat
 import android.os.Build
@@ -34,6 +38,8 @@ import com.wk2.climate.bus.CanbusId
 import com.wk2.climate.bus.Command
 import com.wk2.climate.bus.ConnectionGate.followConnection
 import com.wk2.climate.bus.Features
+import com.wk2.climate.bus.MaxAcKind
+import com.wk2.climate.bus.MaxTap
 import com.wk2.climate.bus.NavBarWatch
 import com.wk2.climate.bus.Outcome
 import com.wk2.climate.bus.OutsideTemp
@@ -45,6 +51,7 @@ import com.wk2.climate.bus.SeatSide
 import com.wk2.climate.bus.StartDetector
 import com.wk2.climate.bus.StopReason
 import com.wk2.climate.bus.Signal
+import com.wk2.climate.bus.SynthMaxAc
 import com.wk2.climate.bus.SyuVehicleBus
 import com.wk2.climate.bus.VehicleCatalog
 import com.wk2.climate.bus.VehicleStatus
@@ -107,6 +114,17 @@ class ClimateBarService : AccessibilityService() {
      */
     private var autoJob: Job? = null
     private var autoStop: MutableStateFlow<StopReason?>? = null
+
+    /**
+     * Synthesized MAX A/C, on a car without the command: the saved record, the
+     * engage or restore in progress and the flow that stops it, and the debug
+     * switch that makes the WK2 use it too. See [onSynthMax].
+     */
+    private lateinit var maxStore: MaxAcStore
+    private var synthJob: Job? = null
+    private var synthStop: MutableStateFlow<StopReason?>? = null
+    private val forceSynthMax = MutableStateFlow(false)
+    private var synthMaxReceiver: BroadcastReceiver? = null
     private val catalog by lazy { VehicleCatalog.bundled() }
 
     /**
@@ -227,6 +245,8 @@ class ClimateBarService : AccessibilityService() {
         store = VehicleStore(this)
         themeStore = ThemeStore(this)
         autoStore = AutoClimateStore(this)
+        maxStore = MaxAcStore(this)
+        registerSynthMaxSwitch()
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also {
             scope = it
             status = store.saved
@@ -237,6 +257,7 @@ class ClimateBarService : AccessibilityService() {
             // can be shown and tapped.
             it.launch { followVehicle() }
             it.launch { followAutoClimate() }
+            it.launch { followSynthMax() }
             it.launch { recordCanbusId() }
             it.launch { followBus() }
             // The *same* scope, so teardown() cancels this with everything
@@ -354,7 +375,96 @@ class ClimateBarService : AccessibilityService() {
      */
     private fun driverSend(command: Command) {
         if (command.module == Signal.MODULE_CANBUS) autoStop?.let { it.value = StopReason.DRIVER }
+        val features = readyFeatures()
+        if (command == Command.MAX_AC && features != null && maxKind(features, forceSynthMax.value) == MaxAcKind.SYNTHESIZED) {
+            onSynthMax(features)
+            return
+        }
+        if (command.module == Signal.MODULE_CANBUS) synthStop?.let { it.value = StopReason.DRIVER }
         bus.send(command)
+    }
+
+    /** The car's MAX A/C kind, with the debug switch turning the WK2's native MAX into a synthesized one. */
+    private fun maxKind(features: Features, force: Boolean): MaxAcKind =
+        if (force && features.maxAc == MaxAcKind.NATIVE) MaxAcKind.SYNTHESIZED else features.maxAc
+
+    /**
+     * A MAX tap on a car whose MAX is synthesized: engage, or restore what MAX
+     * found, or nothing while one of those is still running. One run at a
+     * time, in the connection's scope. A restore always clears the record,
+     * even if it was stopped part way: the driver has taken over either way.
+     */
+    private fun onSynthMax(features: Features) {
+        val scope = scope ?: return
+        val record = maxStore.record.value
+        when (SynthMaxAc.onTap(engaged = record != null, running = synthJob?.isActive == true)) {
+            MaxTap.IGNORE -> Log.i(TAG, "synthesized MAX: tap ignored, a run is in progress")
+            MaxTap.ENGAGE -> {
+                val stop = MutableStateFlow<StopReason?>(null)
+                synthStop = stop
+                synthJob = scope.launch {
+                    Log.i(TAG, "synthesized MAX: engage")
+                    val engaged = SynthMaxAc.engage(bus, features, stop)
+                    if (engaged != null) {
+                        maxStore.set(engaged)
+                        Log.i(TAG, "synthesized MAX: engaged, before=${engaged.before} atMax=${engaged.atMax}")
+                    } else {
+                        Log.i(TAG, "synthesized MAX: engage stopped (${stop.value})")
+                    }
+                }
+            }
+            MaxTap.RESTORE -> {
+                val stop = MutableStateFlow<StopReason?>(null)
+                synthStop = stop
+                synthJob = scope.launch {
+                    Log.i(TAG, "synthesized MAX: restore ${record?.before}")
+                    val done = SynthMaxAc.restore(bus, features, checkNotNull(record), stop)
+                    maxStore.set(null)
+                    Log.i(TAG, "synthesized MAX: ${if (done) "restored" else "restore stopped (${stop.value})"}")
+                }
+            }
+        }
+    }
+
+    /**
+     * Ends a synthesized MAX that the car has left -- a value MAX set is now
+     * reported differently -- without restoring: the driver has taken over.
+     * Judged only between runs, and only once every compared signal has been
+     * reported, so a record saved before a restart survives until the climate
+     * frames arrive. A lost bus stops a run in progress.
+     */
+    private suspend fun followSynthMax() = coroutineScope {
+        launch {
+            bus.connected.collect { up -> if (!up) synthStop?.let { it.value = StopReason.DISCONNECTED } }
+        }
+        combine(bus.state, maxStore.record) { s, r -> s to r }.collect { (s, r) ->
+            if (r == null || synthJob?.isActive == true || r.verdict(s) != false) return@collect
+            val changed = r.atMax.keys.filter { s[it] != r.atMax[it] }
+            Log.i(TAG, "synthesized MAX: ended without restoring, ${changed.joinToString { it.name }} changed")
+            maxStore.set(null)
+        }
+    }
+
+    /**
+     * `adb shell am broadcast -a com.android.wk2climate.SYNTH_MAX --ez on true`
+     * makes a car with native MAX use the synthesized one until the service
+     * restarts -- the only way to try it on the WK2. Guarded by `DUMP`, which
+     * the shell holds and installed apps do not, as the probe's receivers are.
+     */
+    private fun registerSynthMaxSwitch() {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                forceSynthMax.value = intent.getBooleanExtra("on", false)
+                Log.i(TAG, "synthesized MAX debug switch: ${forceSynthMax.value}")
+            }
+        }
+        val filter = IntentFilter(ACTION_SYNTH_MAX)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(receiver, filter, Manifest.permission.DUMP, null, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter, Manifest.permission.DUMP, null)
+        }
+        synthMaxReceiver = receiver
     }
 
     /**
@@ -873,6 +983,8 @@ class ClimateBarService : AccessibilityService() {
         val state by bus.state.collectAsState()
         val theme by themeStore.mode.collectAsState()
         val vehicle by status.collectAsState()
+        val maxRecord by maxStore.record.collectAsState()
+        val force by forceSynthMax.collectAsState()
         val features = (vehicle as? VehicleStatus.Ready)?.features ?: return
 
         // Screen 1d's entrance: 220ms ease-out translate-Y, the only animation
@@ -964,6 +1076,7 @@ class ClimateBarService : AccessibilityService() {
             state = state,
             features = features,
             outsideF = OutsideTemp.outsideF(state[Signal.TEMP_OUT]),
+            maxAcActive = if (maxKind(features, force) == MaxAcKind.SYNTHESIZED) maxRecord != null else null,
             onCommand = { driverSend(it) },
             onClose = { requestPanelClose() },
             // On `ClimatePanel`'s own modifier parameter, not a wrapper: it
@@ -1133,6 +1246,8 @@ class ClimateBarService : AccessibilityService() {
         // one.
         scope?.cancel()
         scope = null
+        synthMaxReceiver?.let { unregisterReceiver(it) }
+        synthMaxReceiver = null
         // The panel must not outlive the service either: its window is a
         // trusted overlay over the whole app area, and nothing else can remove
         // it once this instance is gone.
@@ -1206,6 +1321,8 @@ class ClimateBarService : AccessibilityService() {
          * bar. The vehicle's own bind completes well inside this.
          */
         const val BUS_GRACE_MS = 4_000L
+
+        const val ACTION_SYNTH_MAX = "com.android.wk2climate.SYNTH_MAX"
 
         /**
          * How often [navBarShown] is read. The factory bar takes about as
