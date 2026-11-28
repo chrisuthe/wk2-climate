@@ -41,12 +41,17 @@ left exactly as the car has it.
 - Rear-zone controls in presets. The WK2 has no rear zone.
 - Celsius. Outside temperature only decodes in Fahrenheit today
   (`ClimateBarService.outsideF`); with the car set to Celsius the feature
-  does nothing and says so on the setup screen.
+  does nothing at start and says so in its toast. The setup screen does not
+  know the unit (it never talks to the bus) and shows no unit warning.
 
 ## Anti-goals (would make this a failure even if it works)
 
-- **Fighting the driver.** If the driver touches any control while a preset
-  is being applied, applying stops at once and nothing is retried.
+- **Fighting the driver.** If the driver changes the climate while a preset
+  is being applied, applying stops at once and nothing is retried. Two
+  detectors, both in the design below: any climate command from our own bar,
+  panel or seat menu; and, for changes made anywhere else (the factory
+  `com.syu.air` screen), the control being stepped moving *away* from its
+  target.
 - **Firing mid-drive.** A service restart in the middle of a drive (an app
   update, a crash) must not count as a start.
 - **Guessing state.** Every press is decided from the car's reported state.
@@ -201,6 +206,12 @@ injected clock, like `RefreshRetry`.
   times out. The run carries on with the next step.
 - **The run stops** on driver touch, ACC off, bus disconnect, or an overall
   cap of 45 s (my call).
+- **Driver change outside our UI** (my call): during a step, the runner knows
+  which direction its press should move the control. If the reported value
+  moves the other way, or a toggled control flips back after reaching its
+  target within the same step, that's the driver, and the run stops with
+  "you took over". Side effects of the macros on *other* controls are not
+  judged; only the control currently being stepped is.
 - It returns an `Outcome`: done, done with some steps skipped (which ones),
   stopped (why), or nothing to do.
 
@@ -214,6 +225,9 @@ injected clock, like `RefreshRetry`.
   skips with a note if it never does.
 - A short settle of 5 s after the start before deciding (my call), so the
   wake burst of frames from the box has landed.
+- The car reports Fahrenheit (`TempUnit`). An unreported unit reads as
+  Fahrenheit, as `TempUnit.from(null)` already does; `outsideF` still has to
+  decode a valid reading, so a wrong guess cannot fire a rule.
 
 Note on staleness: the outside reading at start can still be the value from
 the last drive, because the vendor caches it and the bus only emits changes.
@@ -239,7 +253,8 @@ at apply time.
   cancelled on ACC off, disconnect or teardown.
 - Every `bus.send` that comes from the bar, panel or seat menu goes through
   one wrapper that also cancels a run in progress. That's the driver-touch
-  abort.
+  abort. Only climate commands (module 7) cancel (my call): volume, HOME,
+  BACK and opening the panel or a seat menu do not.
 - Logs, under the existing tag: every ACC change, each start and why it
   counted, the decision (outside °F, which rule or none), each step's result,
   and the outcome.
@@ -263,8 +278,6 @@ example "Cold-start preset applied", "Cold-start preset: 2 items skipped",
     high") or "Nothing chosen";
   - an EDIT button.
 - A validation note under a row when enabling moved its threshold.
-- With the car in Celsius, the section shows one line instead of the rows:
-  "Auto climate needs the truck set to °F."
 
 **Preset editor.** A full page inside `SetupActivity` (an activity-local
 screen state, so BACK returns to the ready page). One row per item the car
@@ -289,6 +302,11 @@ each, and the plan must leave room to adjust after them:
 3. A cold boot fires exactly once, and a service restart mid-drive does not
    fire.
 4. A remote start reports ACC=1 and the HVAC accepts commands during it.
+   Being checked before planning (owner remote-starts the truck on Wi-Fi and
+   the head unit's log is read). If ACC stays 0 during remote start, this
+   design is amended before the plan is written: `StartDetector` gains a
+   screen-on input that counts as a start only while ACC is 0, and a later
+   ACC 0→1 in the same session does not fire again.
 5. Each preset item reaches its target on the WK2, with the step timeout and
    press caps holding.
 
