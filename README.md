@@ -9,7 +9,7 @@ functions at a 96dp minimum target and moves everything else one tap away onto a
 full-page climate view.
 
 **Status: built and running in the vehicle.** Both screens are implemented,
-reviewed and verified on hardware. 252 tests (176 bus, 64 ui, 12 tools).
+reviewed and verified on hardware. 317 tests (241 bus, 64 ui, 12 tools).
 
 ---
 
@@ -30,7 +30,10 @@ app cannot grant itself accessibility. After that it names the car the head unit
 reports, asks the one-time setup questions, and then shows the answers as
 switches that can be changed later, with a theme choice beneath them: AUTO
 follows the headlights (light with them off, dark with them on), LIGHT and
-DARK hold one palette whatever the car reports:
+DARK hold one palette whatever the car reports. Below that, auto climate at
+start applies a hot-day or a cold-day preset once each time the truck starts,
+chosen by the outside temperature; a preset sets only the controls you pick and
+leaves the rest as the truck has them:
 
 ![The setup screen](docs/screenshots/setup-screen.png)
 
