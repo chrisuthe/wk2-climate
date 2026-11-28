@@ -161,6 +161,13 @@ class ClimateState private constructor(private val raw: Map<Signal, Int>) {
      */
     val isNight: Boolean? get() = raw[Signal.ILLUMINATION]?.let { it == 1 }
 
+    /**
+     * Ignition, or `null` when the vehicle has never reported it. Nullable for
+     * the same reason as [isNight]: "not reported" and "off" lead
+     * [StartDetector] to different conclusions.
+     */
+    val accOn: Boolean? get() = raw[Signal.ACC_ON]?.let { it == 1 }
+
     private fun flag(signal: Signal): Boolean = raw[signal] == 1
 
     override fun equals(other: Any?): Boolean = other is ClimateState && other.raw == raw

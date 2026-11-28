@@ -93,19 +93,29 @@ enum class Signal(
     // ---- module 0: MAIN ----
     /**
      * Outside temperature, **decoded** — a packed word carrying tenths of a
-     * degree offset by 1000 in the low 16 bits, with bit 28 as a validity
-     * flag. Verified on the vehicle against the head unit's own status bar:
-     * `0x10000744` -> 1860 -> 86 F. See the spec, section 5.3.
+     * degree offset by 1000 in the low 16 bits, with bit 28 as the unit flag
+     * (set for Fahrenheit). Verified on the vehicle against the head unit's
+     * own status bar: `0x10000744` -> 1860 -> 86 F. See the spec, section 5.3.
      *
      * The stationary session read it as a static configuration word only
      * because ambient barely moves in a parked car; a driving capture settled
-     * it. The decode lives in `ClimateBarService.outsideF`, which fails safe
-     * to null when the validity bit is clear.
+     * it. The decode lives in [OutsideTemp].
      */
     TEMP_OUT(0, 40),
 
     /** Illumination / headlights. Drives the day/night theme, not a clock. */
     ILLUMINATION(0, 4),
+
+    /**
+     * Ignition: `U_ACC_ON` (`7870-Projects/data/U_MAIN_table.txt`). The start
+     * signal for auto climate -- see [StartDetector].
+     *
+     * Captured on the vehicle 2026-11-28 over two sleep/wake cycles: key off
+     * drops this to 0 and the screen stays on about five minutes before
+     * `com.syu.ms` puts the unit to sleep; a start wakes it in the same
+     * millisecond this goes back to 1.
+     */
+    ACC_ON(0, 50),
     ;
 
     companion object {

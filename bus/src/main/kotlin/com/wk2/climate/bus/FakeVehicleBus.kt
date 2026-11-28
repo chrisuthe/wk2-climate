@@ -276,6 +276,8 @@ class FakeVehicleBus(initial: ClimateState = VEHICLE_BASELINE) : VehicleBus {
             Signal.WHEEL_HEAT to 0,
             Signal.VOLUME to 10,
             Signal.ILLUMINATION to 0,
+            // Recorded in the same session (spec section 11: `U_ACC_ON = 1`).
+            Signal.ACC_ON to 1,
         )
 
         /**
