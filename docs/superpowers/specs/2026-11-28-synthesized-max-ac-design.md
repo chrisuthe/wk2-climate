@@ -1,6 +1,6 @@
 # Synthesized MAX A/C — design
 
-**Status:** draft 2026-11-28, for owner review.
+**Status:** approved 2026-11-28.
 **Builds on:** `2026-10-26-multi-vehicle-design.md` §8 (the behaviour, approved
 2026-10-26) and `2026-11-28-auto-climate-design.md` (the closed-loop runner).
 **Prompted by:** [#10](https://github.com/chrisuthe/wk2-climate/issues/10), a
