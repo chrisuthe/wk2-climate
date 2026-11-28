@@ -1,6 +1,6 @@
 # Fixed-size bar under "Smallest width" — design
 
-**Status:** approved 2026-11-28 (owner: "pin the density and we'll see what feedback we get").
+**Status:** approved 2026-11-28 (owner: "pin the density and we'll see what feedback we get"); released in v0.3.0 (PR #11). The truck check below is still open.
 **Prompted by:** [#10](https://github.com/chrisuthe/wk2-climate/issues/10): an owner raises
 Android's developer setting *Smallest width* so other apps get bigger, and the climate
 controls skew.

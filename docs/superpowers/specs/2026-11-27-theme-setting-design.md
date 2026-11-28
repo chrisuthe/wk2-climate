@@ -1,6 +1,6 @@
 # Theme setting — design
 
-**Status:** approved 2026-11-27.
+**Status:** approved 2026-11-27; released in v0.3.0 (PR #11).
 
 ## Intent
 
