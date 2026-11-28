@@ -9,7 +9,7 @@ functions at a 96dp minimum target and moves everything else one tap away onto a
 full-page climate view.
 
 **Status: built and running in the vehicle.** Both screens are implemented,
-reviewed and verified on hardware. 318 tests (242 bus, 64 ui, 12 tools).
+reviewed and verified on hardware. 341 tests (265 bus, 64 ui, 12 tools).
 
 ---
 
@@ -160,6 +160,14 @@ Ford. Every other car is left alone and keeps the factory bar. The list is on
 [wiki: Supported Vehicles](https://github.com/chrisuthe/7870-Projects/wiki/14-Supported-Vehicles);
 the WK2 Grand Cherokee has been tested on a real vehicle, and an owner has
 confirmed a 2019 Cherokee (KL) works fully ([#10](https://github.com/chrisuthe/wk2-climate/issues/10)).
+
+Only the Grand Cherokee has a native MAX A/C command. The rest of the family get
+a synthesized one: MAX A/C sets the fan to its top, the airflow to face, A/C and
+recirculation on and both temperatures to LO with ordinary commands, and a
+second press puts back what was there. Changing any of those yourself ends MAX
+without restoring. Not yet tried on a car without the native command; on a WK2,
+`adb shell am broadcast -a com.android.wk2climate.SYNTH_MAX --ez on true` makes
+the app use the synthesized version until it restarts.
 
 ## Safety
 
