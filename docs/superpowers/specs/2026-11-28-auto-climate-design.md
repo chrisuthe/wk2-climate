@@ -1,6 +1,6 @@
 # Auto climate at start — design
 
-**Status:** approved 2026-11-28.
+**Status:** approved 2026-11-28; released in v0.3.0 (PR #11). The first-build vehicle checks below are still open.
 
 ## Intent
 

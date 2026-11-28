@@ -8,8 +8,11 @@ than ~70px, and none of it is adjustable. This replaces the resting bar with six
 functions at a 96dp minimum target and moves everything else one tap away onto a
 full-page climate view.
 
-**Status: built and running in the vehicle.** Both screens are implemented,
-reviewed and verified on hardware. 347 tests (267 bus, 68 ui, 12 tools).
+**Status: built and running in the vehicle; v0.3.0 is the current test build.**
+The bar, the front climate page and setup are verified on hardware. New in v0.3.0
+and not yet tried in a car: auto climate at start, synthesized MAX A/C for cars
+without the native command, and the fixed-size bar under Android's display-size
+setting. 347 tests (267 bus, 68 ui, 12 tools).
 
 ---
 
@@ -37,6 +40,9 @@ leaves the rest as the truck has them:
 
 ![The setup screen](docs/screenshots/setup-screen.png)
 
+*The setup screenshot predates v0.3.0, so it doesn't show the theme row or the
+auto climate section yet.*
+
 All three are captured off a running vehicle, not a mockup or an emulator. In
 the first two, every value shown is what the car reported: 66&#176;F outside
 with both zones at 67, `SYNC` **un**lit because unlit means synced on this
@@ -51,6 +57,9 @@ fan, and seat cooling on `HIGH` both sides.
 |---|---|
 | **Screen 2a — the bar** | Replaces the factory bar in place at `[0,1693][1080,1920]`. Nav, volume, a seat button at each end that shows that seat's heat or cool level and opens a menu for it, AUTO, both setpoints, and CLIMATE. |
 | **Screen 1d — the panel** | Opens over app content at `[0,0][1080,1693]`, so the bar stays visible beneath it. Zones, fan, four airflow modes, seven mode tiles, comfort grid, hold-to-confirm power-off. |
+| **Setup** | The launcher screen: the car, the setup answers as switches, the theme (AUTO, LIGHT or DARK), and auto climate at start. |
+| **Auto climate at start** | On each start (ignition on, a quick-stop restart, or a cold boot of the head unit) a hot-day or cold-day preset, chosen by the outside temperature, is applied one press at a time and checked against what the car reports. Only the controls you tick are touched, and a tap on any climate control stops it. |
+| **Synthesized MAX A/C** | MAX A/C for cars without the native command, built from the fan, airflow, A/C, recirculation and both setpoints, with the previous settings restored on a second press. |
 | **`:bus`** | The vendor protocol behind a testable seam, with an adversarial fake that reproduces measured vehicle quirks. |
 
 ### Things the vehicle taught us that no document did
@@ -66,8 +75,19 @@ fan, and seat cooling on `HIGH` both sides.
 - **`MAX A/C`** drives the fan to 7, clears AUTO and forces recirculation.
 - **The seat cycle is `0 -> 3 -> 1 -> 0`** — high before low, and state 2 is
   never visited.
-- **There is no cabin-temperature signal at all**, confirmed by decompiling the
-  vendor CANBUS app.
+- **There is no cabin-temperature signal on the head unit.** The head unit never
+  sees the CAN bus: a decoder box translates it, and none of the messages the
+  box sends for this car carries a cabin temperature. Confirmed by decompiling
+  the vendor's parser and reading the box's messages live
+  ([wiki: The Decoder Box Protocol](https://github.com/chrisuthe/7870-Projects/wiki/15-The-Decoder-Box-Protocol)).
+- **The ignition is MAIN code 50 (`U_ACC_ON`).** On key off the screen stays on
+  for about five minutes before the head unit puts itself to sleep, so a quick
+  stop never turns the screen off; auto climate watches the ignition, not the
+  screen. Seen from the vendor's own processes; that this app receives the code
+  too is still to be confirmed on the truck.
+- **Bit 28 of `U_TEMP_OUT` is a °F flag**, not a validity flag: the outside
+  temperature arrives in whichever unit the truck displays. The °F reading is
+  verified in the truck; the °C one is read from the vendor's code only.
 - **Callbacks from different modules arrive at the same time**, each on its own
   binder thread. A plain read-then-write of the shared state let one module's
   update erase another's. The retry hid this for climate signals, but the
