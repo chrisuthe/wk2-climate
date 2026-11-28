@@ -29,17 +29,16 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import com.wk2.climate.bus.CanbusId
-import com.wk2.climate.bus.ClimateState
 import com.wk2.climate.bus.ConnectionGate.followConnection
 import com.wk2.climate.bus.Features
 import com.wk2.climate.bus.NavBarWatch
+import com.wk2.climate.bus.OutsideTemp
 import com.wk2.climate.bus.SeatSlot
 import com.wk2.climate.bus.RefreshRetry
 import com.wk2.climate.bus.SeatMenuLatch
 import com.wk2.climate.bus.SeatSide
 import com.wk2.climate.bus.Signal
 import com.wk2.climate.bus.SyuVehicleBus
-import com.wk2.climate.bus.TempUnit
 import com.wk2.climate.bus.VehicleCatalog
 import com.wk2.climate.bus.VehicleStatus
 import com.wk2.climate.bus.resolveVehicle
@@ -869,7 +868,7 @@ class ClimateBarService : AccessibilityService() {
             palette = Palette.forMode(theme, state.isNight),
             state = state,
             features = features,
-            outsideF = outsideF(state),
+            outsideF = OutsideTemp.outsideF(state[Signal.TEMP_OUT]),
             onCommand = { bus.send(it) },
             onClose = { requestPanelClose() },
             // On `ClimatePanel`'s own modifier parameter, not a wrapper: it
@@ -927,32 +926,6 @@ class ClimateBarService : AccessibilityService() {
             x = 0
             y = 0
         }
-    }
-
-    /**
-     * Outside temperature in whole degrees F, or null when we do not have it.
-     *
-     * `U_TEMP_OUT` packs tenths of a degree offset by 1000 into the low 16
-     * bits, with bit 28 as a validity flag. Verified against the head unit's
-     * own status bar on the vehicle: raw `0x10000744` -> 1860 tenths -> 86 F.
-     *
-     * Only trusted when the vehicle is reporting Fahrenheit. Whether
-     * `U_TEMP_OUT` is unit-scaled the way `TEMP_LEFT`/`TEMP_RIGHT` are is
-     * **unverified** — the vehicle observation above was taken with the unit
-     * set to Fahrenheit, so it does not distinguish the two. If it is scaled,
-     * a 30 C day would display as 30°F. So this fails safe rather than
-     * guessing.
-     *
-     * An invalid, out-of-range or non-Fahrenheit reading returns null, which
-     * screen 1d's header renders as an em dash. This used to also drive the
-     * bar's adaptive cells; those are gone, and the header is its only reader.
-     */
-    private fun outsideF(state: ClimateState): Int? {
-        if (state.tempUnit != TempUnit.FAHRENHEIT) return null
-        val raw = state[Signal.TEMP_OUT] ?: return null
-        if ((raw shr 28) and 1 != 1) return null
-        val f = ((raw and 0xFFFF) - 1000) / 10
-        return if (f in OUTSIDE_F_MIN..OUTSIDE_F_MAX) f else null
     }
 
     /**
@@ -1147,7 +1120,5 @@ class ClimateBarService : AccessibilityService() {
         const val NAV_BAR_POLL_MS = 250L
 
         /** Sanity window for a decoded outside temperature. */
-        const val OUTSIDE_F_MIN = -60
-        const val OUTSIDE_F_MAX = 160
     }
 }
