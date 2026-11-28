@@ -63,4 +63,12 @@
     <string name="setup_ask_again">ASK ME AGAIN</string>
     <string name="setup_ready_body">Your climate bar is live at the bottom of the screen. Changes here save as you make them.</string>
     <string name="setup_done">DONE</string>
+    <string name="auto_applied">%1$s preset applied (%2$d°F outside)</string>
+    <string name="auto_applied_skipped">%1$s preset applied (%2$d°F outside), %3$d skipped</string>
+    <string name="auto_stopped_driver">Auto climate stopped: you took over</string>
+    <string name="auto_stopped">Auto climate stopped</string>
+    <string name="auto_skipped_climate_off">Auto climate skipped: climate is off</string>
+    <string name="auto_skipped_no_outside">Auto climate skipped: no outside temperature</string>
+    <string name="auto_side_hot">Hot-day</string>
+    <string name="auto_side_cold">Cold-day</string>
 </resources>

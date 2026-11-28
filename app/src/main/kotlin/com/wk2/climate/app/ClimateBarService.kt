@@ -13,6 +13,7 @@ import android.view.KeyEvent
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseIn
 import androidx.compose.animation.core.EaseOut
@@ -28,15 +29,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import com.wk2.climate.bus.AutoClimateStart
 import com.wk2.climate.bus.CanbusId
+import com.wk2.climate.bus.Command
 import com.wk2.climate.bus.ConnectionGate.followConnection
 import com.wk2.climate.bus.Features
 import com.wk2.climate.bus.NavBarWatch
+import com.wk2.climate.bus.Outcome
 import com.wk2.climate.bus.OutsideTemp
+import com.wk2.climate.bus.RuleSide
 import com.wk2.climate.bus.SeatSlot
 import com.wk2.climate.bus.RefreshRetry
 import com.wk2.climate.bus.SeatMenuLatch
 import com.wk2.climate.bus.SeatSide
+import com.wk2.climate.bus.StartDetector
+import com.wk2.climate.bus.StopReason
 import com.wk2.climate.bus.Signal
 import com.wk2.climate.bus.SyuVehicleBus
 import com.wk2.climate.bus.VehicleCatalog
@@ -51,9 +58,11 @@ import com.wk2.climate.ui.bar.seatMenuX
 import com.wk2.climate.ui.panel.ClimatePanel
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -62,6 +71,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
@@ -89,6 +99,14 @@ class ClimateBarService : AccessibilityService() {
     private lateinit var barHost: ComposeOverlayHost
     private lateinit var store: VehicleStore
     private lateinit var themeStore: ThemeStore
+    private lateinit var autoStore: AutoClimateStore
+
+    /**
+     * The auto climate run in progress, and the flow that stops it. One at a
+     * time: a new start replaces the old run. See [followAutoClimate].
+     */
+    private var autoJob: Job? = null
+    private var autoStop: MutableStateFlow<StopReason?>? = null
     private val catalog by lazy { VehicleCatalog.bundled() }
 
     /**
@@ -208,6 +226,7 @@ class ClimateBarService : AccessibilityService() {
         barHost = ComposeOverlayHost(this)
         store = VehicleStore(this)
         themeStore = ThemeStore(this)
+        autoStore = AutoClimateStore(this)
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also {
             scope = it
             status = store.saved
@@ -217,6 +236,7 @@ class ClimateBarService : AccessibilityService() {
             // suspension at once, so the bus holds the table before the bar
             // can be shown and tapped.
             it.launch { followVehicle() }
+            it.launch { followAutoClimate() }
             it.launch { recordCanbusId() }
             it.launch { followBus() }
             // The *same* scope, so teardown() cancels this with everything
@@ -325,6 +345,81 @@ class ClimateBarService : AccessibilityService() {
 
     /** The ready vehicle's features, or null while there is none. */
     private fun readyFeatures(): Features? = (status.value as? VehicleStatus.Ready)?.features
+
+    /**
+     * Every command from the bar, the panel and the seat menus goes through
+     * here. A climate command (module 7) is the driver taking over, so it
+     * stops an auto climate run first. Volume is not, and nor is opening the
+     * panel or a menu: those never reach this.
+     */
+    private fun driverSend(command: Command) {
+        if (command.module == Signal.MODULE_CANBUS) autoStop?.let { it.value = StopReason.DRIVER }
+        bus.send(command)
+    }
+
+    /**
+     * Auto climate at start. [StartDetector] decides which ACC reports are a
+     * start; each start runs [AutoClimateStart] in a child of the connection's
+     * scope, so teardown cancels it with everything else. ACC off and a lost
+     * bus stop a run through its stop flow, which lets it report how far it
+     * got instead of vanishing.
+     *
+     * Every ACC change is logged: whether this registration receives code 50
+     * at all is the first thing to prove on the vehicle.
+     */
+    private suspend fun followAutoClimate() = coroutineScope {
+        val uptime = SystemClock.elapsedRealtime()
+        val detector = StartDetector(uptimeAtConnectMs = uptime)
+        launch {
+            bus.connected.collect { up -> if (!up) autoStop?.let { it.value = StopReason.DISCONNECTED } }
+        }
+        var previous: Boolean? = null
+        bus.state.map { it.accOn }.distinctUntilChanged().filterNotNull().collect { on ->
+            Log.i(TAG, "ACC ${if (on) "on" else "off"}")
+            if (!on) autoStop?.let { it.value = StopReason.ACC_OFF }
+            val why = if (previous == false) "ACC 0->1" else "ACC on after boot, uptime ${uptime / 1000}s at connect"
+            previous = on
+            if (!detector.onAcc(if (on) 1 else 0)) return@collect
+            Log.i(TAG, "auto climate: start ($why)")
+            startAutoClimate()
+        }
+    }
+
+    private fun CoroutineScope.startAutoClimate() {
+        val features = readyFeatures()
+        if (features == null) {
+            Log.i(TAG, "auto climate: start ignored, vehicle not ready")
+            return
+        }
+        autoStop?.let { it.value = StopReason.ACC_OFF }
+        autoJob?.cancel()
+        val stop = MutableStateFlow<StopReason?>(null)
+        autoStop = stop
+        autoJob = launch {
+            val outcome = AutoClimateStart.run(bus, features, autoStore.config.value, stop)
+            Log.i(TAG, "auto climate: $outcome")
+            toast(outcome)
+            if (autoStop === stop) autoStop = null
+        }
+    }
+
+    private fun toast(outcome: Outcome) {
+        val side = { s: RuleSide -> getString(if (s == RuleSide.HOT) R.string.auto_side_hot else R.string.auto_side_cold) }
+        val text = when (outcome) {
+            is Outcome.Applied -> if (outcome.skipped.isEmpty()) {
+                getString(R.string.auto_applied, side(outcome.side), outcome.outsideF)
+            } else {
+                getString(R.string.auto_applied_skipped, side(outcome.side), outcome.outsideF, outcome.skipped.size)
+            }
+            is Outcome.Stopped -> getString(
+                if (outcome.reason == StopReason.DRIVER) R.string.auto_stopped_driver else R.string.auto_stopped,
+            )
+            is Outcome.ClimateOff -> getString(R.string.auto_skipped_climate_off)
+            Outcome.NoOutsideTemp -> getString(R.string.auto_skipped_no_outside)
+            Outcome.Disabled, is Outcome.NoRule, is Outcome.NothingToApply -> return
+        }
+        Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+    }
 
     /**
      * What a dead bus costs us: both windows, panel first.
@@ -472,7 +567,7 @@ class ClimateBarService : AccessibilityService() {
             palette = Palette.forMode(theme, state.isNight),
             state = state,
             features = features,
-            onCommand = { bus.send(it) },
+            onCommand = { driverSend(it) },
             // Both nav keys close the panel first when it is open.
             //
             // `performGlobalAction` dispatches to the *focused* app, and the
@@ -648,7 +743,7 @@ class ClimateBarService : AccessibilityService() {
         when (val slot = readyFeatures()?.seatSlot(side)) {
             is SeatSlot.Direct -> {
                 closeSeatMenu()
-                bus.send(slot.command)
+                driverSend(slot.command)
             }
             is SeatSlot.Menu -> applySeatMenu(seatMenuLatch.onButtonTap(side, SystemClock.elapsedRealtime()))
             SeatSlot.None, null -> Unit
@@ -732,7 +827,7 @@ class ClimateBarService : AccessibilityService() {
             side = side,
             state = state,
             features = features,
-            onCommand = { taps++; bus.send(it) },
+            onCommand = { taps++; driverSend(it) },
         )
     }
 
@@ -869,7 +964,7 @@ class ClimateBarService : AccessibilityService() {
             state = state,
             features = features,
             outsideF = OutsideTemp.outsideF(state[Signal.TEMP_OUT]),
-            onCommand = { bus.send(it) },
+            onCommand = { driverSend(it) },
             onClose = { requestPanelClose() },
             // On `ClimatePanel`'s own modifier parameter, not a wrapper: it
             // adds no layout node, so the footer-pinning `BoxWithConstraints`
