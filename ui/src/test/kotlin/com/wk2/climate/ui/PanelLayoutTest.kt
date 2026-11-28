@@ -51,8 +51,8 @@ class PanelLayoutTest {
         assertEquals(ComfortRows(heat = true, vent = true, wheel = true), comfortRows(f))
     }
 
-    @Test fun `a KL Cherokee has no MAX A-C tile until synthesized MAX lands`() =
-        assertEquals(listOf(AUTO, AC, RECIRC), modeRows(Features.allYes(VehicleCatalog.bundled()[2621814]!!.table)).first())
+    @Test fun `a synthesized car gets the MAX tile`() =
+        assertEquals(listOf(AUTO, AC, RECIRC, MAX_AC), modeRows(Features.allYes(VehicleCatalog.bundled()[2621814]!!.table)).first())
 
     @Test fun `single zone drops SYNC`() = assertFalse(SYNC in modeRows(f(dual = false)).flatten())
 

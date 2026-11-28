@@ -57,6 +57,9 @@ sealed interface SeatSlot {
  * commands out. SYNC also needs two zones, since there is nothing to sync on
  * a single-zone car.
  */
+/** How a car gets MAX A/C. See [Features.maxAc]. */
+enum class MaxAcKind { NATIVE, SYNTHESIZED, NONE }
+
 class Features(val table: CommandTable, val answers: Map<Question, Boolean>) {
 
     fun has(command: Command): Boolean {
@@ -77,6 +80,18 @@ class Features(val table: CommandTable, val answers: Map<Question, Boolean>) {
      * promise direct selection.
      */
     val hasAirflow: Boolean get() = AIRFLOW.all { has(it) }
+
+    /**
+     * How this car gets MAX A/C: its own command, or built from A/C, the fan
+     * and the rest by [SynthMaxAc] (multi-vehicle spec section 8) -- which
+     * needs at least A/C and both fan steps.
+     */
+    val maxAc: MaxAcKind
+        get() = when {
+            has(Command.MAX_AC) -> MaxAcKind.NATIVE
+            has(Command.AC) && has(Command.FAN_UP) && has(Command.FAN_DOWN) -> MaxAcKind.SYNTHESIZED
+            else -> MaxAcKind.NONE
+        }
 
     fun seatSlot(side: SeatSide): SeatSlot {
         val rows = when (side) {
