@@ -158,7 +158,8 @@ Only cars whose vendor profile sends commands exactly the way the WK2's does are
 driven: the PA canbus family, 60 ids across Jeep, RAM, Dodge, Chrysler, GM and
 Ford. Every other car is left alone and keeps the factory bar. The list is on
 [wiki: Supported Vehicles](https://github.com/chrisuthe/7870-Projects/wiki/14-Supported-Vehicles);
-only the WK2 Grand Cherokee has been tested on a real vehicle.
+the WK2 Grand Cherokee has been tested on a real vehicle, and an owner has
+confirmed a 2019 Cherokee (KL) works fully ([#10](https://github.com/chrisuthe/wk2-climate/issues/10)).
 
 ## Safety
 
