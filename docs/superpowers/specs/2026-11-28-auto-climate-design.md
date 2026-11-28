@@ -1,6 +1,6 @@
 # Auto climate at start — design
 
-**Status:** draft 2026-11-28, for owner review.
+**Status:** approved 2026-11-28.
 
 ## Intent
 
@@ -222,11 +222,12 @@ injected clock, like `RefreshRetry`.
 - **The run stops** on driver touch, ACC off, bus disconnect, or an overall
   cap of 45 s (my call).
 - **Driver change outside our UI** (my call): during a step, the runner knows
-  which direction its press should move the control. If the reported value
-  moves the other way, or a toggled control flips back after reaching its
-  target within the same step, that's the driver, and the run stops with
-  "you took over". Side effects of the macros on *other* controls are not
-  judged; only the control currently being stepped is.
+  which value its press should move a stepped control to (temperature, fan
+  level, seat cycle). If the reported value lands anywhere else, that's the
+  driver, and the run stops with "you took over". A toggle step ends the
+  moment it reaches its target, so it has nothing to judge. Side effects of
+  the macros on *other* controls are not judged; only the control currently
+  being stepped is.
 - It returns an `Outcome`: done, done with some steps skipped (which ones),
   stopped (why), or nothing to do.
 
