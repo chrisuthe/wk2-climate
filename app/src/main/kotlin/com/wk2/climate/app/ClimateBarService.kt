@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.content.IntentFilter
 import android.graphics.Insets
 import android.graphics.PixelFormat
@@ -1223,15 +1224,6 @@ class ClimateBarService : AccessibilityService() {
     }
 
     /**
-     * Reads the framework's `navigation_bar_height` purely to compare.
-     *
-     * If it does not match the design height then this is not the hardware the
-     * bar was measured on, and the layout's assumptions — the 227px the whole
-     * of 2a is built to, which the handoff notes cannot be exceeded without
-     * root — no longer hold. That is worth a warning, and it is much better
-     * than the alternative symptom of rendering a fragment of the UI.
-     */
-    /**
      * The **real** display height in pixels, system decor included.
      *
      * Not `resources.displayMetrics.heightPixels`: for a service that value is
@@ -1257,6 +1249,16 @@ class ClimateBarService : AccessibilityService() {
         }
     }
 
+    /**
+     * Compares the framework's `navigation_bar_height` with the design height.
+     *
+     * Smaller means this is not the hardware the bar was measured on, and the
+     * layout's assumptions — the 227px the whole of 2a is built to, which the
+     * handoff notes cannot be exceeded without root — no longer hold. That is
+     * worth a warning, and much better than rendering a fragment of the UI.
+     * Larger is Android's display-size setting at work, and the window covers
+     * it ([barWindowHeightPx]).
+     */
     private fun warnIfNavInsetDisagrees(designHeightPx: Int) {
         val inset = navBarHeightPx() ?: return
         if (inset > designHeightPx) {
@@ -1272,6 +1274,29 @@ class ClimateBarService : AccessibilityService() {
                     "${designHeightPx}px — drawing at the design size. This is not the " +
                     "hardware the bar was measured on; check what covers the factory bar.",
             )
+        }
+    }
+
+    /**
+     * Android's display-size setting can change while we run, and with it the
+     * navigation-bar area the bar window has to cover (issue #10). Nothing
+     * else re-measures the windows, so: close the seat menu and the climate
+     * window, and put the bar back at the new height. Our overlays still draw
+     * at [fixedDensity]; only where they sit changes.
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (scope == null || !::barHost.isInitialized) return
+        Log.i(
+            TAG,
+            "configuration changed: system ${newConfig.densityDpi}dpi, overlays at " +
+                "${DisplayMetrics.DENSITY_DEVICE_STABLE}dpi; re-placing the windows",
+        )
+        closeSeatMenu()
+        if (panelHost != null) closePanel()
+        if (barHost.isShowing) {
+            barHost.hide()
+            showBar()
         }
     }
 

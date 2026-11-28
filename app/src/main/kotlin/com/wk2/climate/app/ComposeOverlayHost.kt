@@ -35,8 +35,10 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
  * One instance owns one window. The bar keeps one alive for the life of the
  * service; the climate panel and the seat menu each create and destroy one on
  * demand, so `hide()` and `destroy()` are load-bearing.
+ *
+ * [density] is what every overlay draws at -- see `OverlayDensity` -- rather
+ * than the system's, which Android's display-size setting changes.
  */
-/** [density] is what every overlay draws at -- see `OverlayDensity`, not the system's. */
 class ComposeOverlayHost(private val context: Context, private val density: Density) :
     LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
 
