@@ -9,8 +9,8 @@ functions at a 96dp minimum target and moves everything else one tap away onto a
 full-page climate view.
 
 **Status: built and running in the vehicle; v0.3.0 is the current test build.**
-The bar, the climate page and setup are verified on hardware. New in v0.3.0 and
-not yet tried in a car: auto climate at start, synthesized MAX A/C for cars
+The bar, the front climate page and setup are verified on hardware. New in v0.3.0
+and not yet tried in a car: auto climate at start, synthesized MAX A/C for cars
 without the native command, and the fixed-size bar under Android's display-size
 setting. 347 tests (267 bus, 68 ui, 12 tools).
 
@@ -83,9 +83,11 @@ fan, and seat cooling on `HIGH` both sides.
 - **The ignition is MAIN code 50 (`U_ACC_ON`).** On key off the screen stays on
   for about five minutes before the head unit puts itself to sleep, so a quick
   stop never turns the screen off; auto climate watches the ignition, not the
-  screen.
+  screen. Seen from the vendor's own processes; that this app receives the code
+  too is still to be confirmed on the truck.
 - **Bit 28 of `U_TEMP_OUT` is a °F flag**, not a validity flag: the outside
-  temperature arrives in whichever unit the truck displays.
+  temperature arrives in whichever unit the truck displays. The °F reading is
+  verified in the truck; the °C one is read from the vendor's code only.
 - **Callbacks from different modules arrive at the same time**, each on its own
   binder thread. A plain read-then-write of the shared state let one module's
   update erase another's. The retry hid this for climate signals, but the
