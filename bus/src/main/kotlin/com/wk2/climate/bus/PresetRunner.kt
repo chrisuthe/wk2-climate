@@ -38,7 +38,7 @@ fun TempTarget.inUnit(unit: TempUnit): Temp = when (this) {
  * airflow, rear defrost, heated wheel, seats.
  *
  * **One press** waits up to [STEP_TIMEOUT_MS] for the control it targets to
- * change. No change and the item is skipped, and the run moves on. So is an
+ * change -- for a toggle or the airflow, to reach its target. No change and the item is skipped, and the run moves on. So is an
  * item this car can't do, and one whose current value the car has never
  * reported: nothing is ever pressed blind.
  *
@@ -130,10 +130,25 @@ object PresetRunner {
             return Press.Changed(value)
         }
 
+        /**
+         * Send [command] and wait for [read] to report [target] itself, not
+         * just any change. A control derived from several signals -- airflow
+         * is three -- passes through in-between values, because the vendor
+         * reports each code as its own update.
+         */
+        private suspend fun <T> pressTo(command: Command, target: T, read: (ClimateState) -> T): Boolean {
+            stop.value?.let { throw Halt(it) }
+            bus.send(command)
+            val reason = withTimeoutOrNull(stepTimeoutMs) {
+                combine(bus.state, stop) { s, r -> r to read(s) }.first { (r, v) -> r != null || v == target }.first
+            } ?: return read(state) == target
+            throw Halt(reason)
+        }
+
         private suspend fun toggleOn(command: Command, signal: Signal): Boolean {
             if (!state.has(signal)) return false
             if (state[signal] == 1) return true
-            return press(command) { it[signal] } == Press.Changed(1)
+            return pressTo(command, 1) { it[signal] }
         }
 
         private suspend fun temperature(target: TempTarget): Boolean {
@@ -199,7 +214,7 @@ object PresetRunner {
             if (AIRFLOW_SIGNALS.none { state.has(it) }) return false
             if (state.airflow == target) return true
             val command = AIRFLOW_SETTERS[target] ?: return false
-            return press(command) { it.airflow } == Press.Changed(target)
+            return pressTo(command, target) { it.airflow }
         }
 
         /** Cycles the seat OFF -> HIGH -> LOW -> OFF (measured) until it reports [target]. */

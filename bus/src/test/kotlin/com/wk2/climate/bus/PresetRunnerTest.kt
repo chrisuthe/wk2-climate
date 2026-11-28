@@ -149,6 +149,14 @@ class PresetRunnerTest {
     }
 
     @Test
+    fun `airflow reported one signal at a time still counts as applied`() = runTest {
+        val fake = FakeVehicleBus().apply { inject(Signal.AUTO, 0); inject(Signal.BLOW_BODY, 1) } // FACE
+        val r = PresetRunner.apply(SplitAirflowBus(fake, backgroundScope), all, Preset(airflow = AirflowMode.FEET), noStop())
+        assertEquals(setOf(PresetItem.AIRFLOW), r.applied)
+        assertEquals(AirflowMode.FEET, fake.state.value.airflow)
+    }
+
+    @Test
     fun `unavailable command is skipped`() = runTest {
         val noWheel = Features(wk2, Question.entries.associateWith { true } + (Question.WHEEL_HEAT to false))
         val bus = FakeVehicleBus()

@@ -9,7 +9,7 @@ functions at a 96dp minimum target and moves everything else one tap away onto a
 full-page climate view.
 
 **Status: built and running in the vehicle.** Both screens are implemented,
-reviewed and verified on hardware. 317 tests (241 bus, 64 ui, 12 tools).
+reviewed and verified on hardware. 318 tests (242 bus, 64 ui, 12 tools).
 
 ---
 

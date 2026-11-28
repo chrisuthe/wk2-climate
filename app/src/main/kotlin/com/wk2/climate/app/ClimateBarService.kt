@@ -1213,7 +1213,5 @@ class ClimateBarService : AccessibilityService() {
          * is one call to the window manager.
          */
         const val NAV_BAR_POLL_MS = 250L
-
-        /** Sanity window for a decoded outside temperature. */
     }
 }
