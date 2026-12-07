@@ -99,6 +99,20 @@ class SyuVehicleBus(private val context: Context) : VehicleBus {
             modules.clear()
             callbacks.clear()
         }
+
+        /**
+         * A crash of `com.syu.ms` is survived without help: the binding stays,
+         * the vendor service is restarted, and [onServiceConnected] comes again.
+         * A force-stop is not. `am force-stop com.syu.ms`, which a Vector
+         * module deploy runs, ends the binding for good: the platform calls
+         * [onServiceDisconnected] then this, and never reconnects it. Without a
+         * rebind the bar stayed pulled until the accessibility service restarted.
+         */
+        override fun onBindingDied(name: ComponentName?) {
+            Log.w(TAG, "binding to $VENDOR_PACKAGE died (force-stopped or updated) — binding again")
+            runCatching { context.unbindService(this) }
+            connect()
+        }
     }
 
     // ---- IRemoteToolkit.getRemoteModule(int) = txn 1 ----
