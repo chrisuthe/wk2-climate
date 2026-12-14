@@ -8,7 +8,9 @@ than ~70px, and none of it is adjustable. This replaces the resting bar with six
 functions at a 96dp minimum target and moves everything else one tap away onto a
 full-page climate view.
 
-**Status: built and running in the vehicle; v0.3.0 is the current test build.**
+**Status: built and running in the vehicle; v0.3.1 is the current test build.**
+v0.3.1 brings the bar back after `am force-stop com.syu.ms` (a Vector module
+deploy runs one), which used to leave it pulled until the service restarted.
 The bar, the front climate page and setup are verified on hardware. New in v0.3.0
 and not yet tried in a car: auto climate at start, synthesized MAX A/C for cars
 without the native command, and the fixed-size bar under Android's display-size
