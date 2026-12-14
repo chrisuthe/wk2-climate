@@ -3,6 +3,7 @@ name: build
 on:
   push:
     branches: ['**']
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -77,3 +78,64 @@ jobs:
             **/build/reports/
             **/build/test-results/
           if-no-files-found: ignore
+
+  # Signs the debug APK again with the key every release so far has carried
+  # (SHA-256 06:70:58:...:FD:0A, the debug keystore of the machine that built
+  # them), so a CI build installs over them and passes Obtainium's pinned hash.
+  # The keystore is in the environment wk2-climate-signing, which only main and
+  # tags v* can use. This job runs neither Gradle nor anything of the
+  # repository, and its actions are pinned, so nothing but apksigner gets to
+  # the key. Its password is the standard debug one, so the file is the secret.
+  sign:
+    needs: build
+    if: >-
+      github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' ||
+      startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    environment: wk2-climate-signing
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: app-debug-${{ github.sha }}
+
+      - name: Sign
+        env:
+          KEYSTORE_B64: ${{ secrets.WK2_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          base64 -d <<< "$KEYSTORE_B64" > "$key"
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --out wk2-climate.apk app-debug.apk
+
+      - name: Check the certificate and the version
+        env:
+          CERTIFICATE: 0670585482bff546985ee7eae388f9437296a6d58ae51b0c0f5496b300a1fd0a
+        run: |
+          set -euo pipefail
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose --print-certs wk2-climate.apk | tee signature.txt
+          grep -Fqx 'Number of signers: 1' signature.txt
+          grep -Fq "certificate SHA-256 digest: $CERTIFICATE" signature.txt
+          "$tools/aapt2" dump badging wk2-climate.apk > badging.txt
+          grep '^package:' badging.txt
+          code=$(sed -n "s/^package:.* versionCode='\([0-9]*\)'.*/\1/p" badging.txt)
+          name=$(sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p" badging.txt)
+          # 128 is the number of commits at v0.3.0. Less than that is a
+          # checkout without its history.
+          test "$code" -ge 128
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "$name" = "$GITHUB_REF_NAME"
+          fi
+          mkdir out
+          mv wk2-climate.apk "out/wk2-climate-$name.apk"
+          (cd out && sha256sum -- *.apk) | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: wk2-climate-signed-${{ github.sha }}
+          path: out/*.apk
+          if-no-files-found: error
