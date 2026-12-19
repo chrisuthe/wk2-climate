@@ -342,17 +342,17 @@ class SetupActivity : ComponentActivity() {
         // layout, not of the car.
         Box(Modifier.size(Dimens.barWidth * PREVIEW_SCALE, Dimens.barHeight * PREVIEW_SCALE)) {
             ClimateBar(
-                palette = Palette.forNight(ClimateState.EMPTY.isNight),
+                palette = Palette.CHROME,
                 state = ClimateState.EMPTY,
                 features = preview,
                 onCommand = {},
-                onHome = {},
-                onBack = {},
+                onNav = {},
+                activeNav = null,
                 panelOpen = false,
                 onToggleClimate = {},
                 seatMenuOpen = null,
                 onSeatButton = {},
-                // The bar is a fixed 1080 x 227: let it overflow the scaled box
+                // The bar is a fixed 1080 x 136: let it overflow the scaled box
                 // from its top-left corner (requiredSize alone would centre the
                 // overflow and push the left edge off-screen), then scale it
                 // about that same corner.

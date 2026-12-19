@@ -81,20 +81,20 @@ object Type {
 
     // ---- screen 2a ----
 
-    /** HOME / BACK micro-labels. IBM Plex Mono 600 11px, ls .1em. */
+    /** Micro-labels, such as the status bar's LTE. IBM Plex Mono 600 11px, ls .1em. */
     val navLabel = mono(11.sp, FontWeight.SemiBold, 1.1.sp)
 
-    /** BACK chevron. Manrope 300 32px. */
-    val navChevron = ui(32.sp, FontWeight.Light)
+    /** The slim bar's temperature readout, sized to sit in a `Dimens.barReadout` cell. */
+    val barTemp = ui(36.sp, FontWeight.Bold, (-0.6).sp)
+    val barTempDegree = ui(20.sp, FontWeight.Bold)
+    /** LOW / HIGH and Celsius, which need more of the cell than two digits do. */
+    val barTempWord = ui(26.sp, FontWeight.ExtraBold, (-0.2).sp)
+    val barStepper = ui(36.sp, FontWeight.Light)
 
-    /** WHEEL / CLIMATE labels. Manrope 700 16px, ls .04em. */
-    val barControlLabel = ui(16.sp, FontWeight.Bold, 0.64.sp)
-
-    /** AUTO. Manrope 800 19px, ls .06em. */
-    val barAuto = ui(19.sp, FontWeight.ExtraBold, 1.14.sp)
-
-    /** CLIMATE's ▲. Manrope 400 13px. */
-    val barCaret = ui(13.sp, FontWeight.Normal)
+    /** The status bar's clock and outside temperature. */
+    val statusClock = ui(26.sp, FontWeight.SemiBold, 0.sp)
+    /** The level beside the status bar's speaker. */
+    val statusVolume = ui(22.sp, FontWeight.Bold)
 
     /** The seat button's OFF, and its em dash when unreported. IBM Plex Mono 800 11px, ls .14em. */
     val seatButtonState = mono(11.sp, FontWeight.Bold, 1.54.sp)
@@ -104,34 +104,10 @@ object Type {
     /** SEAT HEAT / SEAT COOL / STEERING WHEEL. Manrope 700 18px, ls .05em. */
     val menuLabel = ui(18.sp, FontWeight.Bold, 0.9.sp)
 
-    /** Zone temperature numeral. Manrope 700 48px, ls -0.03em. */
-    val zoneValue = ui(48.sp, FontWeight.Bold, (-1.44).sp)
-
-    /** The degree mark beside it, 24px. */
-    val zoneDegree = ui(24.sp, FontWeight.Bold)
-
-    /** DRIVER / PASSENGER. IBM Plex Mono 600 10px, ls .14em. */
-    val zoneLabel = mono(10.sp, FontWeight.SemiBold, 1.4.sp)
-
-    /** The − / + glyphs. Manrope 300 42px. */
+    /** The volume popup's − / + glyphs. Manrope 300 42px. */
     val stepper = ui(42.sp, FontWeight.Light)
 
-    /** Volume ▲ / ▼. Manrope 400 24px. */
-    val volumeArrow = ui(24.sp, FontWeight.Normal)
-
-    /** "VOL". IBM Plex Mono 600 10px, ls .12em. */
-    val volumeLabel = mono(10.sp, FontWeight.SemiBold, 1.2.sp)
-
-    /**
-     * The volume number.
-     *
-     * Much larger than the handoff's 17px, which sized it to fit inside the
-     * 35dp readout strip. The strip cannot grow -- it is exactly what is left
-     * of the 227dp column after two 96dp touch floors -- so instead the
-     * readout is **drawn over** the column rather than laid out inside the
-     * strip, and the arrows move to the outer edges of their cells to make
-     * room. Touch targets are untouched; see `BarVolume`.
-     */
+    /** The volume number in the volume popup, between its two steps. */
     val volumeValue = ui(40.sp, FontWeight.Bold, (-0.5).sp)
 
     // ---- screen 1d ----
@@ -198,13 +174,11 @@ object Type {
     /** SYNC's "DUAL" sub-label. IBM Plex Mono 500 12px. */
     val syncSub = mono(12.sp, FontWeight.Medium, 0.sp)
 
-
     /** OFF / LOW / HIGH. IBM Plex Mono 800 13px, ls .12em. */
     val comfortState = mono(13.sp, FontWeight.Bold, 1.56.sp)
 
     /** HEATED STEERING WHEEL. Manrope 800 18px, ls .05em. */
     val wheelLabel = ui(18.sp, FontWeight.ExtraBold, 0.9.sp)
-
 
     /** HOLD · OFF. Manrope 700 15px, ls .06em. */
     val holdOffLabel = ui(15.sp, FontWeight.Bold, 0.9.sp)

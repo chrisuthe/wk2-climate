@@ -37,7 +37,7 @@ import com.wk2.climate.ui.target
  * There is no cabin-temperature signal on this vehicle, so this is never
  * ambiguous about *which* temperature it is.
  *
- * [outsideF] being `null` means there is no displayable reading. It renders as
+ * [outside] is [com.wk2.climate.bus.OutsideTemp.label]; `null` means there is no displayable reading. It renders as
  * an em dash rather than an empty header -- the same treatment the setpoints
  * and seat readouts use, and with the title gone an absent reading would
  * otherwise leave the header looking broken rather than uninformed.
@@ -50,7 +50,7 @@ import com.wk2.climate.ui.target
 @Composable
 fun PanelHeader(
     palette: Palette,
-    outsideF: Int?,
+    outside: String?,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     pages: List<PanelPage> = listOf(PanelPage.FRONT),
@@ -66,7 +66,7 @@ fun PanelHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         BasicText(
-            text = if (outsideF != null) "$outsideF\u00B0F" else "\u2014",
+            text = outside ?: "\u2014",
             style = Type.panelOutside.copy(color = palette.ink),
         )
 

@@ -1,44 +1,64 @@
 package com.wk2.climate.ui.bar
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
 import com.wk2.climate.bus.ClimateState
 import com.wk2.climate.bus.Command
 import com.wk2.climate.bus.Features
 import com.wk2.climate.bus.SeatSide
+import com.wk2.climate.bus.Temp
+import com.wk2.climate.bus.TempUnit
 import com.wk2.climate.design.Dimens
 import com.wk2.climate.design.Palette
+import com.wk2.climate.design.Type
+import com.wk2.climate.ui.ChromeGlyph
+import com.wk2.climate.ui.ChromeIcon
+import com.wk2.climate.ui.chrome.ChromeTarget
+import com.wk2.climate.ui.holdRepeatTarget
+import com.wk2.climate.ui.rememberPressState
+import com.wk2.climate.ui.target
+import java.util.Locale
 
 /**
- * Screen 2a: the resting bar. 1080 x 227, and it never grows — 227dp is the
- * framework's `navigation_bar_height` and claiming more would cover app
- * content. Screen 1d opens *over* app content instead.
+ * Screen 2a, AAOS-ROOTABLE: the resting bar. 1080 x 136 in one row, and it
+ * never grows -- the nav bar is set to the same 136 through
+ * `aaos_navbar_height`, and claiming more would cover app content. Screen 1d
+ * opens *over* app content instead, between this and the status bar.
  *
- * On the WK2 seven controls live here permanently: HOME, BACK, the two seat
- * buttons, AUTO, CLIMATE, and the two zones' steppers, plus volume. [features]
- * narrows that to what this car has -- see [topRowLayout]. Everything else is
- * one tap away on 1d or in a seat's menu. Rendered entirely from [state];
- * every tap dispatches a [Command] and mutates nothing locally.
+ * `[driver − 70° +, seat] | [home, apps, phone, media, climate] |
+ * [passenger seat, − 70° +]`, laid out by [barLayout]. Rendered
+ * entirely from [state]; every climate tap dispatches a [Command] and mutates
+ * nothing locally. The nav buttons ask the caller to open something
+ * ([onNav]); CLIMATE toggles the panel.
  *
- * [seatMenuOpen] is which seat's menu is up, so its button can paint itself
- * open; the menu itself is a separate window the service owns, and
- * [onSeatButton] is how a tap reaches it. Nothing about the menu is vehicle
- * state, so the bar only ever reads it.
+ * [seatMenuOpen] is which menu is up, so its seat button can paint itself
+ * open; the menus are separate windows the service owns. Volume lives on the
+ * status bar.
  *
- * Until the vehicle has reported its first climate signal the climate half of
- * the bar renders *indeterminate* — see [ClimateState.hasClimateData]. Nothing
- * is filled, nothing that would read OFF says OFF, and the ink is muted. The
- * navigation column and the volume column do not depend on climate and stay
- * fully live: HOME and BACK are the only route a third-party app has to those
- * keys, and volume arrives on a different module entirely.
- *
- * [palette] is the caller's choice -- see `Palette.forMode`. Day and night
- * differ in luminance only, never in layout, so muscle memory holds.
+ * Until the vehicle has reported its first climate signal the climate cells
+ * render *indeterminate* -- see [ClimateState.hasClimateData]. Nothing is lit
+ * and the readouts are muted. Nav does not depend on climate and stays fully
+ * live.
  */
 @Composable
 fun ClimateBar(
@@ -46,60 +66,145 @@ fun ClimateBar(
     state: ClimateState,
     features: Features,
     onCommand: (Command) -> Unit,
-    onHome: () -> Unit,
-    onBack: () -> Unit,
+    onNav: (ChromeTarget) -> Unit,
+    activeNav: ChromeTarget?,
     panelOpen: Boolean,
     onToggleClimate: () -> Unit,
     seatMenuOpen: SeatSide?,
     onSeatButton: (SeatSide) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // One gate, read straight off bus state. Absence is whole-module here —
-    // CANBUS silent — so per-flag nullability would carry no more information.
     val live = state.hasClimateData
+    // While the panel is up it is what the driver is looking at, so CLIMATE
+    // holds the pill rather than the app beneath.
+    val active = if (panelOpen) null else activeNav
 
-    Row(
+    Box(
         modifier
             .width(Dimens.barWidth)
             .height(Dimens.barHeight)
-            .background(palette.surface),
+            .background(palette.surface)
+            .groupDividers(palette.divider),
     ) {
-        BarNav(palette = palette, onHome = onHome, onBack = onBack)
-
-        Column(Modifier.width(Dimens.barCenterColumn).height(Dimens.barHeight)) {
-            BarTopRow(
-                palette = palette,
-                live = live,
-                features = features,
-                autoOn = state.autoOn,
-                acOn = state.acOn,
-                wheelOn = state.wheelHeatOn,
-                panelOpen = panelOpen,
-                driver = SeatIndicator.of(state.seatHeatL, state.seatVentL),
-                passenger = SeatIndicator.of(state.seatHeatR, state.seatVentR),
-                openMenu = seatMenuOpen,
-                onDriverMain = { driverMainCommand(features)?.let(onCommand) },
-                onSeatButton = onSeatButton,
-                onClimate = onToggleClimate,
-            )
-            BarZones(
-                palette = palette,
-                live = live,
-                dualZone = features.dualZone,
-                driver = state.tempLeft,
-                passenger = state.tempRight,
-                onDriverDown = { onCommand(Command.TEMP_L_DOWN) },
-                onDriverUp = { onCommand(Command.TEMP_L_UP) },
-                onPassengerDown = { onCommand(Command.TEMP_R_DOWN) },
-                onPassengerUp = { onCommand(Command.TEMP_R_UP) },
-            )
+        for (placed in barLayout(features)) {
+            val at = Modifier.width(placed.width).fillMaxHeight().offset(x = placed.x)
+            when (placed.cell) {
+                BarCell.DRIVER_DOWN -> Stepper(palette, "\u2212", palette.cool, at) { onCommand(Command.TEMP_L_DOWN) }
+                BarCell.DRIVER_TEMP -> TempReadout(palette, live, state.tempLeft, at)
+                BarCell.DRIVER_UP -> Stepper(palette, "+", palette.warmBright, at) { onCommand(Command.TEMP_L_UP) }
+                BarCell.DRIVER_SEAT -> SeatButton(
+                    palette = palette,
+                    side = SeatSide.DRIVER,
+                    indicator = SeatIndicator.of(state.seatHeatL, state.seatVentL),
+                    wheelOn = live && state.wheelHeatOn && features.has(Command.WHEEL_HEAT),
+                    menuOpen = seatMenuOpen == SeatSide.DRIVER,
+                    onClick = { onSeatButton(SeatSide.DRIVER) },
+                    modifier = at,
+                )
+                BarCell.NAV_HOME -> NavButton(palette, ChromeGlyph.MAP_PIN, active == ChromeTarget.HOME, at) { onNav(ChromeTarget.HOME) }
+                BarCell.NAV_APPS -> NavButton(palette, ChromeGlyph.APPS, active == ChromeTarget.APPS, at) { onNav(ChromeTarget.APPS) }
+                BarCell.NAV_PHONE -> NavButton(palette, ChromeGlyph.PHONE, active == ChromeTarget.PHONE, at) { onNav(ChromeTarget.PHONE) }
+                BarCell.NAV_MEDIA -> NavButton(palette, ChromeGlyph.MUSIC_NOTE, active == ChromeTarget.MEDIA, at) { onNav(ChromeTarget.MEDIA) }
+                BarCell.NAV_CLIMATE -> NavButton(palette, ChromeGlyph.CLIMATE, panelOpen, at, onToggleClimate)
+                BarCell.PASSENGER_SEAT -> SeatButton(
+                    palette = palette,
+                    side = SeatSide.PASSENGER,
+                    indicator = SeatIndicator.of(state.seatHeatR, state.seatVentR),
+                    wheelOn = false,
+                    menuOpen = seatMenuOpen == SeatSide.PASSENGER,
+                    onClick = { onSeatButton(SeatSide.PASSENGER) },
+                    modifier = at,
+                )
+                BarCell.PASSENGER_DOWN -> Stepper(palette, "\u2212", palette.cool, at) { onCommand(Command.TEMP_R_DOWN) }
+                BarCell.PASSENGER_TEMP -> TempReadout(palette, live, state.tempRight, at)
+                BarCell.PASSENGER_UP -> Stepper(palette, "+", palette.warmBright, at) { onCommand(Command.TEMP_R_UP) }
+            }
         }
+    }
+}
 
-        BarVolume(
-            palette = palette,
-            volume = state.volume,
-            onUp = { onCommand(Command.VOL_UP) },
-            onDown = { onCommand(Command.VOL_DOWN) },
+/** Hairlines between the three groups, inset so they read as separators rather than borders. */
+private fun Modifier.groupDividers(color: Color): Modifier = drawBehind {
+    val w = 1.dp.toPx()
+    val inset = 32.dp.toPx()
+    for (x in listOf(Dimens.barGroup, Dimens.barGroup * 2)) {
+        drawRect(color, topLeft = Offset(x.toPx() - w / 2, inset), size = Size(w, size.height - inset * 2))
+    }
+}
+
+/** One step per tap; press-and-hold repeats. */
+@Composable
+private fun Stepper(palette: Palette, glyph: String, color: Color, modifier: Modifier, onFire: () -> Unit) {
+    val (interaction, pressed) = rememberPressState()
+    Box(
+        modifier
+            .background(if (pressed.value) palette.surfaceRaised else Color.Transparent)
+            .holdRepeatTarget(interaction, onFire = onFire),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(text = glyph, style = Type.barStepper.copy(color = color))
+    }
+}
+
+/** The setpoint. A readout, not a button. */
+@Composable
+private fun TempReadout(palette: Palette, live: Boolean, temp: Temp, modifier: Modifier) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        val word = temp !is Temp.Degrees || temp.unit == TempUnit.CELSIUS
+        BasicText(text = tempText(temp, palette, live), style = if (word) Type.barTempWord else Type.barTemp)
+    }
+}
+
+/**
+ * The numeral with a raised degree mark. Sentinels never render as a number:
+ * LOW / HIGH as the factory UI spells them, an em dash for unreported.
+ */
+@Composable
+private fun tempText(temp: Temp, palette: Palette, live: Boolean): AnnotatedString = buildAnnotatedString {
+    withStyle(SpanStyle(color = if (live) palette.ink else palette.inkMuted)) {
+        when (temp) {
+            is Temp.Degrees -> {
+                append(
+                    when (temp.unit) {
+                        TempUnit.FAHRENHEIT -> temp.value.toInt().toString()
+                        // Locale.US: a comma separator elsewhere would misread as two numbers.
+                        TempUnit.CELSIUS -> String.format(Locale.US, "%.1f", temp.value)
+                    },
+                )
+                withStyle(SpanStyle(fontSize = Type.barTempDegree.fontSize, baselineShift = BaselineShift.Superscript)) {
+                    append("\u00B0")
+                }
+            }
+            Temp.Lo -> append("LOW")
+            Temp.Hi -> append("HIGH")
+            Temp.Unavailable -> append("\u2014")
+        }
+    }
+}
+
+/** A nav button: its glyph, with a pill behind it while its screen is in front. */
+@Composable
+private fun NavButton(
+    palette: Palette,
+    glyph: ChromeGlyph,
+    active: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val (interaction, pressed) = rememberPressState()
+    Box(modifier.target(interaction, onClick = onClick), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(width = 64.dp, height = 48.dp)
+                .background(
+                    when {
+                        pressed.value -> palette.ink.copy(alpha = 0.16f)
+                        active -> palette.ink.copy(alpha = 0.10f)
+                        else -> Color.Transparent
+                    },
+                    RoundedCornerShape(24.dp),
+                ),
         )
+        ChromeIcon(glyph, palette.ink, 30.dp)
     }
 }

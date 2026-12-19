@@ -1,4 +1,40 @@
-# wk2-climate
+# wk2-climate (AAOS-ROOTABLE)
+
+> **This is the `aaos-rootable` branch.** It needs a **rooted** FYT/SYU UIS7870
+> portrait head unit (1080 x 1920 @ 160dpi) running the
+> **[aaos-launcher-7870](https://github.com/chrisuthe/aaos-launcher-7870)**
+> Magisk + Vector module. For a stock, unrooted head unit use `main`.
+>
+> The module shrinks the system bars through two opt-in `Settings.Global`
+> values. This build is laid out for exactly these:
+>
+> ```sh
+> adb shell settings put global aaos_navbar_height 136     # 64..240, stock is 227
+> adb shell settings put global aaos_statusbar_height 76   # 48..120
+> ```
+>
+> With them set, the app draws an AAOS-style frame around app content:
+>
+> - a **136dp bottom bar** at `[0,1784][1080,1920]`, one row: driver
+>   `− 70° +` and driver seat (its menu holds the heated wheel) | Home/Maps,
+>   Apps, Phone, Media, Climate | passenger seat and passenger `− 70° +`;
+> - a **76dp status bar** at `[0,0][1080,76]`: Bluetooth, cellular, Wi-Fi and a
+>   brightness button | the time and the outside temperature from the truck |
+>   volume (tap for up/down), notifications and settings;
+> - the climate page between them at `[0,76][1080,1784]`.
+>
+> The nav buttons open the launcher's own screens (`CarLauncher`,
+> `AppGridActivity`, `CarDialerActivity`, `MediaCenterActivity`,
+> `NotificationDrawerActivity` in `com.chrisuthe.aaoslauncher`), and fall back
+> to the system's home, dialer, Music Assistant and notification shade when the
+> launcher is not installed.
+>
+> To fit thirteen controls across 1080dp, the slim bar's touch targets are
+> 72dp wide and the bar's full 136dp tall, more area than the 96 x 96 floor
+> below. AUTO and BACK are no longer on the bar: AUTO is on the climate page,
+> and BACK is the system gesture.
+>
+> The screenshots below are from `main`'s 227dp bar.
 
 A replacement climate and navigation UI for the OEM `com.syu.air` bottom bar on
 FYT/SYU **UIS7870** head units, built for a **Jeep Grand Cherokee WK2**.
@@ -57,8 +93,9 @@ fan, and seat cooling on `HIGH` both sides.
 
 | | |
 |---|---|
-| **Screen 2a — the bar** | Replaces the factory bar in place at `[0,1693][1080,1920]`. Nav, volume, a seat button at each end that shows that seat's heat or cool level and opens a menu for it, AUTO, both setpoints, and CLIMATE. |
-| **Screen 1d — the panel** | Opens over app content at `[0,0][1080,1693]`, so the bar stays visible beneath it. Zones, fan, four airflow modes, seven mode tiles, comfort grid, hold-to-confirm power-off. |
+| **Screen 2a — the bar** | On this branch: replaces the system bar in place at `[0,1784][1080,1920]`. Both setpoints, a seat button each side that shows that seat's heat or cool level and opens a menu for it (the driver's holds the heated wheel), and five nav buttons. Volume is on the status bar. |
+| **Status bar** | On this branch: `[0,0][1080,76]`. Connectivity, brightness, the time and outside temperature, notifications and settings. |
+| **Screen 1d — the panel** | Opens over app content at `[0,76][1080,1784]` on this branch, so both bars stay visible around it. Zones, fan, four airflow modes, seven mode tiles, comfort grid, hold-to-confirm power-off. |
 | **Setup** | The launcher screen: the car, the setup answers as switches, the theme (AUTO, LIGHT or DARK), and auto climate at start. |
 | **Auto climate at start** | On each start (ignition on, a quick-stop restart, or a cold boot of the head unit) a hot-day or cold-day preset, chosen by the outside temperature, is applied one press at a time and checked against what the car reports. Only the controls you tick are touched, and a tap on any climate control stops it. |
 | **Synthesized MAX A/C** | MAX A/C for cars without the native command, built from the fan, airflow, A/C, recirculation and both setpoints, with the previous settings restored on a second press. |
@@ -129,7 +166,8 @@ The reverse-engineering that makes this possible lives in
 the 87 `U_AIR_*` read codes, the WK2 command index table, and the screen-space
 constraints. That repo is the protocol reference; this one is the app.
 
-Nothing here needs root.
+`main` needs no root. This branch does, for the bar heights only: the climate
+protocol is the same unprivileged one.
 
 ## How it works, in one paragraph
 
@@ -190,6 +228,13 @@ second press puts back what was there. Changing any of those yourself ends MAX
 without restoring. Not yet tried on a car without the native command; on a WK2,
 `adb shell am broadcast -a com.android.wk2climate.SYNTH_MAX --ez on true` makes
 the app use the synthesized version until it restarts.
+
+On an emulator, which has no `com.syu.ms`,
+`adb shell am broadcast -a com.android.wk2climate.DEMO_BUS --ez on true` drives
+the bar, the climate window and the seat menus from a pretend WK2 (70° both
+zones, 28°F outside), so every control can be tapped; `--ez on false` turns it
+off. The choice is kept across restarts. Where `com.syu.ms` is installed the
+broadcast is refused and the real bus is always used.
 
 The bar, the climate window and the seat menus keep their size whatever
 Android's *Smallest width* developer setting or the system font size is set to,

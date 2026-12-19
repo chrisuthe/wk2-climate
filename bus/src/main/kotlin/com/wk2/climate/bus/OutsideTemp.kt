@@ -33,4 +33,30 @@ object OutsideTemp {
         val f = if (raw and FAHRENHEIT_FLAG != 0) degrees else degrees * 9 / 5 + 32
         return f.roundToInt().takeIf { it in MIN_F..MAX_F }
     }
+
+    /** The unit the truck displays, from the same word's bit 28. Null when there is no reading. */
+    fun unit(raw: Int?): TempUnit? {
+        if (outsideF(raw) == null) return null
+        return if (checkNotNull(raw) and FAHRENHEIT_FLAG != 0) TempUnit.FAHRENHEIT else TempUnit.CELSIUS
+    }
+
+    /**
+     * The reading as the truck shows it, "28\u00B0F" or "-2\u00B0C", or null
+     * with no reading. The panel header and the status bar both draw this, so
+     * they cannot disagree: the setpoint unit flag (`U_AIR_TEMP_UNIT`) is a
+     * different signal and does not describe this word.
+     */
+    fun label(raw: Int?): String? = when (unit(raw)) {
+        null -> null
+        TempUnit.FAHRENHEIT -> "${outsideF(raw)}\u00B0F"
+        // From the tenths the truck sent, not back from Fahrenheit, so the
+        // rounding is the truck's own.
+        TempUnit.CELSIUS -> "${(((checkNotNull(raw) and 0xFFFF) - 1000) / 10.0).roundToInt()}\u00B0C"
+    }
+
+    /** A word as the decoder box would send it, for the demo bus and the harness. */
+    fun word(degrees: Double, unit: TempUnit): Int {
+        val tenths = (degrees * 10).roundToInt() + 1000
+        return if (unit == TempUnit.FAHRENHEIT) tenths or FAHRENHEIT_FLAG else tenths
+    }
 }

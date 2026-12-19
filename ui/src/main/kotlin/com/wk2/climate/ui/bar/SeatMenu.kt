@@ -45,7 +45,7 @@ fun seatMenuRows(side: SeatSide, features: Features): Int =
 /** The menu's height: whole rows, each on the 96dp floor. */
 fun seatMenuHeight(side: SeatSide, features: Features): Dp = Dimens.seatMenuRow * seatMenuRows(side, features)
 
-/** The menu's left edge in bar coordinates. Driver left-aligns to its button; passenger right-aligns to its own. */
+/** The menu's left edge in bar coordinates: over its own climate group, flush with the bar's end. */
 fun seatMenuX(side: SeatSide): Dp = when (side) {
     SeatSide.DRIVER -> Dimens.seatMenuDriverX
     SeatSide.PASSENGER -> Dimens.seatMenuPassengerX
