@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Insets
 import android.graphics.PixelFormat
 import android.os.Build
@@ -46,6 +47,7 @@ import com.wk2.climate.bus.AutoClimateStart
 import com.wk2.climate.bus.CanbusId
 import com.wk2.climate.bus.Command
 import com.wk2.climate.bus.ConnectionGate.followConnection
+import com.wk2.climate.bus.DemoBus
 import com.wk2.climate.bus.Features
 import com.wk2.climate.bus.MaxAcKind
 import com.wk2.climate.bus.MaxTap
@@ -62,6 +64,7 @@ import com.wk2.climate.bus.StopReason
 import com.wk2.climate.bus.Signal
 import com.wk2.climate.bus.SynthMaxAc
 import com.wk2.climate.bus.SyuVehicleBus
+import com.wk2.climate.bus.VehicleBus
 import com.wk2.climate.bus.VehicleCatalog
 import com.wk2.climate.bus.VehicleStatus
 import com.wk2.climate.bus.resolveVehicle
@@ -122,7 +125,11 @@ import kotlinx.coroutines.launch
  */
 class ClimateBarService : AccessibilityService() {
 
-    private lateinit var bus: SyuVehicleBus
+    private lateinit var bus: VehicleBus
+
+    /** The vendor bus behind [bus], or null while the demo bus stands in for it. */
+    private var syu: SyuVehicleBus? = null
+    private var demoReceiver: BroadcastReceiver? = null
     private lateinit var barHost: ComposeOverlayHost
 
     /** The 76dp status bar along the top. Independent of the bus: it drives no climate. */
@@ -289,7 +296,14 @@ class ClimateBarService : AccessibilityService() {
      */
     override fun onServiceConnected() {
         teardown()
-        bus = SyuVehicleBus(this).also { it.connect() }
+        registerDemoSwitch()
+        val demo = DemoBus.active(demoRequested(), vendorInstalled())
+        bus = if (demo) {
+            Log.w(TAG, "DEMO BUS: no ${DemoBus.VENDOR_PACKAGE}, driving a fake WK2")
+            DemoBus.bus()
+        } else {
+            SyuVehicleBus(this).also { it.connect(); syu = it }
+        }
         barHost = ComposeOverlayHost(this, fixedDensity)
         statusHost = ComposeOverlayHost(this, fixedDensity)
         connectivity = ConnectivityWatch(this).also { it.start() }
@@ -300,16 +314,21 @@ class ClimateBarService : AccessibilityService() {
         registerSynthMaxSwitch()
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also {
             scope = it
-            status = store.saved
-                .map { saved -> resolveVehicle(saved, catalog) }
-                .stateIn(it, SharingStarted.Eagerly, resolveVehicle(store.saved.value, catalog))
+            status = if (demo) {
+                MutableStateFlow(DemoBus.status(catalog))
+            } else {
+                store.saved
+                    .map { saved -> resolveVehicle(saved, catalog) }
+                    .stateIn(it, SharingStarted.Eagerly, resolveVehicle(store.saved.value, catalog))
+            }
             // Launched first: on Main.immediate this runs up to its first
             // suspension at once, so the bus holds the table before the bar
             // can be shown and tapped.
             it.launch { followVehicle() }
             it.launch { followAutoClimate() }
             it.launch { followSynthMax() }
-            it.launch { recordCanbusId() }
+            // The demo car must not overwrite the setup saved for a real one.
+            if (!demo) it.launch { recordCanbusId() }
             it.launch { followBus() }
             it.launch { followStatusBar() }
             // The *same* scope, so teardown() cancels this with everything
@@ -446,7 +465,7 @@ class ClimateBarService : AccessibilityService() {
      */
     private suspend fun followVehicle() {
         status.collect { s ->
-            bus.table = (s as? VehicleStatus.Ready)?.vehicle?.table
+            syu?.table = (s as? VehicleStatus.Ready)?.vehicle?.table
             Log.i(TAG, "vehicle: ${describe(s)}")
         }
     }
@@ -576,6 +595,47 @@ class ClimateBarService : AccessibilityService() {
             registerReceiver(receiver, filter, Manifest.permission.DUMP, null)
         }
         synthMaxReceiver = receiver
+    }
+
+    /**
+     * `adb shell am broadcast -a com.android.wk2climate.DEMO_BUS --ez on true`
+     * swaps the vendor bus for [DemoBus] and rebuilds the connection, so the
+     * emulator gets a bar, a panel and seat menus to tap. The choice is kept
+     * across restarts. Asking for it with `com.syu.ms` installed is refused:
+     * see [DemoBus]. Guarded by `DUMP`, as [registerSynthMaxSwitch] is.
+     */
+    private fun registerDemoSwitch() {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val on = intent.getBooleanExtra("on", false)
+                if (on && vendorInstalled()) {
+                    Log.w(TAG, "DEMO_BUS refused: ${DemoBus.VENDOR_PACKAGE} is installed, so this is a vehicle")
+                    return
+                }
+                if (on == demoRequested()) return
+                demoPrefs().edit().putBoolean(KEY_DEMO_BUS, on).commit()
+                Log.i(TAG, "demo bus switch: $on, reconnecting")
+                onServiceConnected()
+            }
+        }
+        val filter = IntentFilter(DemoBus.ACTION)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(receiver, filter, Manifest.permission.DUMP, null, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter, Manifest.permission.DUMP, null)
+        }
+        demoReceiver = receiver
+    }
+
+    private fun demoPrefs() = getSharedPreferences(PREFS_DEMO, Context.MODE_PRIVATE)
+
+    private fun demoRequested(): Boolean = demoPrefs().getBoolean(KEY_DEMO_BUS, false)
+
+    private fun vendorInstalled(): Boolean = try {
+        packageManager.getPackageInfo(DemoBus.VENDOR_PACKAGE, 0)
+        true
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
     }
 
     /**
@@ -1533,6 +1593,8 @@ class ClimateBarService : AccessibilityService() {
         scope = null
         synthMaxReceiver?.let { unregisterReceiver(it) }
         synthMaxReceiver = null
+        demoReceiver?.let { unregisterReceiver(it) }
+        demoReceiver = null
         // The panel must not outlive the service either: its window is a
         // trusted overlay over the whole app area, and nothing else can remove
         // it once this instance is gone.
@@ -1543,7 +1605,8 @@ class ClimateBarService : AccessibilityService() {
         if (::statusHost.isInitialized) statusHost.destroy()
         connectivity?.stop()
         connectivity = null
-        if (::bus.isInitialized) bus.disconnect()
+        syu?.disconnect()
+        syu = null
     }
 
     /**
@@ -1635,6 +1698,9 @@ class ClimateBarService : AccessibilityService() {
         const val BUS_GRACE_MS = 4_000L
 
         const val ACTION_SYNTH_MAX = "com.android.wk2climate.SYNTH_MAX"
+
+        const val PREFS_DEMO = "demo"
+        const val KEY_DEMO_BUS = "bus"
 
         /**
          * How often [navBarShown] is read. The factory bar takes about as

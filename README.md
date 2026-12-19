@@ -229,6 +229,13 @@ without restoring. Not yet tried on a car without the native command; on a WK2,
 `adb shell am broadcast -a com.android.wk2climate.SYNTH_MAX --ez on true` makes
 the app use the synthesized version until it restarts.
 
+On an emulator, which has no `com.syu.ms`,
+`adb shell am broadcast -a com.android.wk2climate.DEMO_BUS --ez on true` drives
+the bar, the climate window and the seat menus from a pretend WK2 (70° both
+zones, 28°F outside), so every control can be tapped; `--ez on false` turns it
+off. The choice is kept across restarts. Where `com.syu.ms` is installed the
+broadcast is refused and the real bus is always used.
+
 The bar, the climate window and the seat menus keep their size whatever
 Android's *Smallest width* developer setting or the system font size is set to,
 so other apps can be made bigger without skewing the climate controls.
