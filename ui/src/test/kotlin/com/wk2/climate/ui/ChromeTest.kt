@@ -55,6 +55,7 @@ class ChromeTest {
         assertEquals(LaunchStep.GlobalHome, LauncherContract.steps(ChromeTarget.HOME).last())
         assertEquals(LaunchStep.GlobalNotifications, LauncherContract.steps(ChromeTarget.NOTIFICATIONS).last())
         assertEquals(LaunchStep.Start("android.settings.SETTINGS"), first(ChromeTarget.SETTINGS))
+        assertEquals(LaunchStep.Start("android.settings.BLUETOOTH_SETTINGS"), first(ChromeTarget.BLUETOOTH))
     }
 
     @Test

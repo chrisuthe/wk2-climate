@@ -1,7 +1,7 @@
 package com.wk2.climate.ui.chrome
 
 /** What a chrome button opens. */
-enum class ChromeTarget { HOME, APPS, PHONE, MEDIA, NOTIFICATIONS, SETTINGS, BRIGHTNESS }
+enum class ChromeTarget { HOME, APPS, PHONE, MEDIA, NOTIFICATIONS, SETTINGS, BRIGHTNESS, BLUETOOTH }
 
 /** One way to open a [ChromeTarget]; the service tries them in order until one starts. */
 sealed interface LaunchStep {
@@ -42,6 +42,7 @@ object LauncherContract {
     const val ACTION_MEDIA_TEMPLATE = "android.car.intent.action.MEDIA_TEMPLATE"
     const val ACTION_SETTINGS = "android.settings.SETTINGS"
     const val ACTION_DISPLAY_SETTINGS = "android.settings.DISPLAY_SETTINGS"
+    const val ACTION_BLUETOOTH_SETTINGS = "android.settings.BLUETOOTH_SETTINGS"
 
     fun steps(target: ChromeTarget): List<LaunchStep> = when (target) {
         ChromeTarget.HOME -> listOf(
@@ -70,6 +71,10 @@ object LauncherContract {
         ChromeTarget.SETTINGS -> listOf(LaunchStep.Start(ACTION_SETTINGS))
         ChromeTarget.BRIGHTNESS -> listOf(
             LaunchStep.Start(ACTION_DISPLAY_SETTINGS),
+            LaunchStep.Start(ACTION_SETTINGS),
+        )
+        ChromeTarget.BLUETOOTH -> listOf(
+            LaunchStep.Start(ACTION_BLUETOOTH_SETTINGS),
             LaunchStep.Start(ACTION_SETTINGS),
         )
     }

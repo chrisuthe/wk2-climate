@@ -80,10 +80,10 @@ fun StatusBar(
             .background(palette.surface),
     ) {
         Row(
-            Modifier.align(Alignment.CenterStart).fillMaxHeight().padding(start = 16.dp),
+            Modifier.align(Alignment.CenterStart).fillMaxHeight().padding(start = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Indicator(palette, ChromeGlyph.BLUETOOTH, connectivity.bluetooth)
+            IndicatorButton(palette, ChromeGlyph.BLUETOOTH, connectivity.bluetooth) { onOpen(ChromeTarget.BLUETOOTH) }
             Indicator(palette, ChromeGlyph.CELLULAR, connectivity.cellular, badge = "LTE")
             Indicator(palette, ChromeGlyph.WIFI, connectivity.wifi)
             StatusButton(palette, ChromeGlyph.BRIGHTNESS, dot = false) { onOpen(ChromeTarget.BRIGHTNESS) }
@@ -104,6 +104,25 @@ fun StatusBar(
             StatusButton(palette, ChromeGlyph.BELL, dot = unseenNotification) { onOpen(ChromeTarget.NOTIFICATIONS) }
             StatusButton(palette, ChromeGlyph.SETTINGS, dot = false) { onOpen(ChromeTarget.SETTINGS) }
         }
+    }
+}
+
+@Composable
+private fun IndicatorButton(palette: Palette, glyph: ChromeGlyph, on: Boolean?, onClick: () -> Unit) {
+    val (interaction, pressed) = rememberPressState()
+    val tint = when (on) {
+        true -> palette.ink
+        false -> palette.inkMuted
+        null -> palette.inkFaint
+    }
+    Box(
+        Modifier
+            .size(Dimens.statusBarButton)
+            .background(if (pressed.value) palette.surfaceRaised else Color.Transparent)
+            .target(interaction, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        ChromeIcon(glyph, tint, 28.dp)
     }
 }
 
