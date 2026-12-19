@@ -13,6 +13,7 @@ import android.content.pm.PackageManager
 import android.graphics.Insets
 import android.graphics.PixelFormat
 import android.os.Build
+import android.provider.Settings
 import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.util.Log
@@ -1435,8 +1436,11 @@ class ClimateBarService : AccessibilityService() {
         }
     }
 
-    private fun statusWindowHeightPx(): Int =
-        OverlayDensity.barWindowHeightPx(px(Dimens.statusBarHeight), frameworkDimenPx("status_bar_height"))
+    private fun statusWindowHeightPx(): Int {
+        val overridePx = Settings.Global.getInt(contentResolver, "aaos_statusbar_height", 0)
+        if (overridePx in 48..120) return px(Dimens.statusBarHeight)
+        return OverlayDensity.barWindowHeightPx(px(Dimens.statusBarHeight), frameworkDimenPx("status_bar_height"))
+    }
 
     /**
      * The verified parameters for covering the factory bar.
@@ -1491,7 +1495,11 @@ class ClimateBarService : AccessibilityService() {
      * the factory bar shows -- or takes a tap -- above ours. [BarContent] draws
      * the bar at its design size at the bottom.
      */
-    private fun barWindowHeightPx(): Int = OverlayDensity.barWindowHeightPx(designBarHeightPx(), navBarHeightPx())
+    private fun barWindowHeightPx(): Int {
+        val overridePx = Settings.Global.getInt(contentResolver, "aaos_navbar_height", 0)
+        if (overridePx in 64..240) return designBarHeightPx()
+        return OverlayDensity.barWindowHeightPx(designBarHeightPx(), navBarHeightPx())
+    }
 
     /** The framework's `navigation_bar_height` at the current density, or null where there is none. */
     private fun navBarHeightPx(): Int? = frameworkDimenPx("navigation_bar_height")
