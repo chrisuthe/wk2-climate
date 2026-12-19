@@ -21,9 +21,8 @@ import com.wk2.climate.ui.rememberPressState
 import com.wk2.climate.ui.target
 
 /**
- * The driver slot on a car with a heated wheel and no seat controls: a
- * straight wheel on/off button in the same 128 x 96 cell a seat button
- * would hold.
+ * The heated wheel: a straight on/off button in the driver's climate group,
+ * in a 72 x 136 cell like the seat button beside it.
  *
  * It follows the seat button's grammar so the bar reads as one system: the
  * glyph in the lit colour when on, `ink` when off, `inkFaint` when unknown;
@@ -43,7 +42,7 @@ fun WheelButton(
     val lit = live && on
     Box(
         modifier
-            .width(Dimens.seatButton)
+            .width(Dimens.barCell)
             .fillMaxHeight()
             .background(if (pressed.value) palette.surfaceRaised else Color.Transparent)
             .target(interaction, onClick = onClick),

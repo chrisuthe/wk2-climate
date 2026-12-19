@@ -84,6 +84,16 @@ class FeaturesTest {
     }
 
     @Test
+    fun `without the wheel the driver slot is the seat alone`() {
+        val all = Features.allYes(wk2)
+        assertEquals(SeatSlot.Menu(listOf(SEAT_HEAT_L, SEAT_VENT_L)), all.seatSlot(SeatSide.DRIVER, withWheel = false))
+        val heatOnly = Features(wk2, mapOf(SEAT_HEAT to true, SEAT_VENT to false, Question.WHEEL_HEAT to true, DUAL_ZONE to true))
+        assertEquals(SeatSlot.Direct(SEAT_HEAT_L), heatOnly.seatSlot(SeatSide.DRIVER, withWheel = false))
+        val wheelOnly = Features(wk2, mapOf(SEAT_HEAT to false, SEAT_VENT to false, Question.WHEEL_HEAT to true, DUAL_ZONE to true))
+        assertEquals(SeatSlot.None, wheelOnly.seatSlot(SeatSide.DRIVER, withWheel = false))
+    }
+
+    @Test
     fun `commands no question covers follow the table`() =
         assertTrue(Features(wk2, emptyMap()).has(Command.REAR_DEFROST))
 

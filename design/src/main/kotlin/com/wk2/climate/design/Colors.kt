@@ -121,6 +121,17 @@ data class Palette(
          * anywhere synthesises an illumination value, and `ClimateState`
          * still reports `null`. Do not "fix" this back to `?: false`.
          */
+        /**
+         * Both system bars. AAOS chrome is dark whatever the theme says, so
+         * the bars read as the car's own frame around app content: night ink
+         * on matte `#0E1013`. The panel and menus still follow the theme.
+         */
+        val CHROME = NIGHT.copy(
+            surface = Color(0xFF0E1013),
+            // A seat or wheel lit amber, as AAOS lights heat.
+            warm = Color(0xFFF0A030),
+        )
+
         fun forNight(isNight: Boolean?): Palette = if (isNight == false) DAY else NIGHT
 
         /**

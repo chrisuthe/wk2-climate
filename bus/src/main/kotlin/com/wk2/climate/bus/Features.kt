@@ -93,9 +93,13 @@ class Features(val table: CommandTable, val answers: Map<Question, Boolean>) {
             else -> MaxAcKind.NONE
         }
 
-    fun seatSlot(side: SeatSide): SeatSlot {
+    /**
+     * [withWheel] false leaves the heated wheel out of the driver's slot, for a
+     * bar that gives the wheel a button of its own.
+     */
+    fun seatSlot(side: SeatSide, withWheel: Boolean = true): SeatSlot {
         val rows = when (side) {
-            SeatSide.DRIVER -> listOf(Command.SEAT_HEAT_L, Command.SEAT_VENT_L, Command.WHEEL_HEAT)
+            SeatSide.DRIVER -> listOfNotNull(Command.SEAT_HEAT_L, Command.SEAT_VENT_L, Command.WHEEL_HEAT.takeIf { withWheel })
             SeatSide.PASSENGER -> listOf(Command.SEAT_HEAT_R, Command.SEAT_VENT_R)
         }.filter { has(it) }
         return when (rows.size) {
