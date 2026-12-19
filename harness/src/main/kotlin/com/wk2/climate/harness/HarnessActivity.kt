@@ -161,6 +161,9 @@ private fun Harness(bus: FakeVehicleBus) {
                 centre = statusCentre("5:41", outsideRaw),
                 unseenNotification = true,
                 onOpen = {},
+                volume = state.volume,
+                volumeOpen = false,
+                onVolume = {},
             )
             if (panelOverBar) {
                 ClimatePanel(
@@ -203,14 +206,12 @@ private fun Harness(bus: FakeVehicleBus) {
                 // As the service does: one control is sent straight away, two or
                 // more open that side's menu, and an empty slot is never drawn.
                 onSeatButton = { side ->
-                    when (val slot = features.seatSlot(side, withWheel = false)) {
+                    when (val slot = features.seatSlot(side)) {
                         is SeatSlot.Direct -> bus.send(slot.command)
                         is SeatSlot.Menu -> menuSide = if (menuSide == side) null else side
                         SeatSlot.None -> Unit
                     }
                 },
-                volumeOpen = false,
-                onVolume = {},
             )
         }
         return

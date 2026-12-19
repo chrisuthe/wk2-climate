@@ -8,6 +8,10 @@ import com.wk2.climate.ui.chrome.LaunchStep
 import com.wk2.climate.ui.chrome.LauncherContract
 import com.wk2.climate.ui.chrome.LauncherContract.PKG
 import com.wk2.climate.ui.chrome.statusCentre
+import com.wk2.climate.ui.chrome.statusVolumeX
+import com.wk2.climate.ui.bar.volumePopupX
+import com.wk2.climate.design.Dimens
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -81,6 +85,31 @@ class ChromeTest {
         val raw = OutsideTemp.word(28.0, TempUnit.FAHRENHEIT)
         assertEquals("5:41 \u00B7 ${OutsideTemp.label(raw)}", statusCentre("5:41", raw))
         assertEquals("28\u00B0F", OutsideTemp.label(raw))
+    }
+
+    @Test
+    fun `volume sits on the status bar, left of notifications and settings, full height`() {
+        assertEquals(Dimens.statusBarHeight, Dimens.statusBarButton)
+        assertTrue(Dimens.statusVolumeWidth >= Dimens.minTarget)
+        assertEquals(824.dp, statusVolumeX)
+        assertEquals(
+            Dimens.barWidth - Dimens.statusBarEndInset,
+            statusVolumeX + Dimens.statusVolumeWidth + Dimens.statusBarButton * 2,
+        )
+        // Clear of the centred clock: "12:41 · -20°C" at 26sp is well under 260dp.
+        assertTrue(statusVolumeX > Dimens.barWidth / 2 + 130.dp)
+    }
+
+    @Test
+    fun `the volume popup hangs under the volume button, on screen, its steps on the floor`() {
+        assertEquals(statusVolumeX + Dimens.statusVolumeWidth / 2, volumePopupX + Dimens.volumePopupWidth / 2)
+        assertTrue(volumePopupX >= 0.dp)
+        assertTrue(volumePopupX + Dimens.volumePopupWidth <= Dimens.barWidth)
+        assertTrue(Dimens.volumePopupStep >= Dimens.minTarget)
+        assertTrue(Dimens.volumePopupWidth >= Dimens.minTarget)
+        assertEquals(Dimens.volumePopupHeight, Dimens.volumePopupStep * 2 + Dimens.volumePopupReadout)
+        // Between the bars, so it covers neither.
+        assertTrue(Dimens.volumePopupHeight <= Dimens.pageHeight)
     }
 
     @Test

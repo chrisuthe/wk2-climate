@@ -412,7 +412,13 @@ class ClimateBarService : AccessibilityService() {
      */
     private suspend fun followStatusBar() {
         NavBarWatch.follow(NAV_BAR_POLL_MS, ::statusBarShown).collect { shown ->
-            if (shown) showStatusBar() else if (statusHost.isShowing) statusHost.hide()
+            if (shown) {
+                showStatusBar()
+            } else if (statusHost.isShowing) {
+                // The popup hangs off the volume button; it goes with it.
+                closeVolume()
+                statusHost.hide()
+            }
         }
     }
 
@@ -452,6 +458,9 @@ class ClimateBarService : AccessibilityService() {
                 centre = statusCentre(time, state[Signal.TEMP_OUT]),
                 unseenNotification = unseenNotification.value,
                 onOpen = ::openChrome,
+                volume = state.volume,
+                volumeOpen = volumeOpen.value,
+                onVolume = ::onVolumeButton,
             )
         }
     }
@@ -865,8 +874,6 @@ class ClimateBarService : AccessibilityService() {
                 },
                 seatMenuOpen = seatMenu.value,
                 onSeatButton = ::onSeatButton,
-                volumeOpen = volumeOpen.value,
-                onVolume = ::onVolumeButton,
             )
         }
     }
@@ -1052,7 +1059,7 @@ class ClimateBarService : AccessibilityService() {
      * menu. A side with nothing has no button to click.
      */
     private fun onSeatButton(side: SeatSide) {
-        when (val slot = readyFeatures()?.seatSlot(side, withWheel = false)) {
+        when (val slot = readyFeatures()?.seatSlot(side)) {
             is SeatSlot.Direct -> {
                 closeSeatMenu()
                 driverSend(slot.command)
@@ -1120,7 +1127,7 @@ class ClimateBarService : AccessibilityService() {
         }
     }
 
-    /** The volume cell. Opens the popup, or closes it when it is open. */
+    /** The status bar's volume button. Opens the popup, or closes it when it is open. */
     private fun onVolumeButton() {
         if (volumeHost != null) {
             closeVolume()
@@ -1180,7 +1187,7 @@ class ClimateBarService : AccessibilityService() {
         )
     }
 
-    /** Flush on top of the bar, right-aligned to the volume cell. Flags as [seatMenuWindowParams]. */
+    /** Flush under the status bar, centred on its volume button. Flags as [seatMenuWindowParams]. */
     private fun volumeWindowParams(): WindowManager.LayoutParams {
         val height = px(Dimens.volumePopupHeight)
         return WindowManager.LayoutParams(
@@ -1196,7 +1203,7 @@ class ClimateBarService : AccessibilityService() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = px(volumePopupX)
-            y = displayHeightPx() - barWindowHeightPx() - height
+            y = statusWindowHeightPx()
         }
     }
 

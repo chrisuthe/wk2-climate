@@ -352,8 +352,6 @@ class SetupActivity : ComponentActivity() {
                 onToggleClimate = {},
                 seatMenuOpen = null,
                 onSeatButton = {},
-                volumeOpen = false,
-                onVolume = {},
                 // The bar is a fixed 1080 x 136: let it overflow the scaled box
                 // from its top-left corner (requiredSize alone would centre the
                 // overflow and push the left edge off-screen), then scale it

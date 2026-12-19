@@ -84,16 +84,17 @@ object Type {
     /** Micro-labels, such as the status bar's LTE. IBM Plex Mono 600 11px, ls .1em. */
     val navLabel = mono(11.sp, FontWeight.SemiBold, 1.1.sp)
 
-    /** The slim bar's temperature readout, sized to sit in a 72dp cell. */
-    val barTemp = ui(30.sp, FontWeight.Bold, (-0.6).sp)
-    val barTempDegree = ui(16.sp, FontWeight.Bold)
+    /** The slim bar's temperature readout, sized to sit in a `Dimens.barReadout` cell. */
+    val barTemp = ui(36.sp, FontWeight.Bold, (-0.6).sp)
+    val barTempDegree = ui(20.sp, FontWeight.Bold)
     /** LOW / HIGH and Celsius, which need more of the cell than two digits do. */
-    val barTempWord = ui(20.sp, FontWeight.ExtraBold, (-0.2).sp)
+    val barTempWord = ui(26.sp, FontWeight.ExtraBold, (-0.2).sp)
     val barStepper = ui(36.sp, FontWeight.Light)
-    val barVolume = ui(22.sp, FontWeight.Bold)
 
     /** The status bar's clock and outside temperature. */
     val statusClock = ui(26.sp, FontWeight.SemiBold, 0.sp)
+    /** The level beside the status bar's speaker. */
+    val statusVolume = ui(22.sp, FontWeight.Bold)
 
     /** The seat button's OFF, and its em dash when unreported. IBM Plex Mono 800 11px, ls .14em. */
     val seatButtonState = mono(11.sp, FontWeight.Bold, 1.54.sp)

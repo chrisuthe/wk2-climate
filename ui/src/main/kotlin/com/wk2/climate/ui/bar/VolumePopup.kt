@@ -17,15 +17,17 @@ import androidx.compose.ui.unit.Dp
 import com.wk2.climate.design.Dimens
 import com.wk2.climate.design.Palette
 import com.wk2.climate.design.Type
+import com.wk2.climate.ui.chrome.statusVolumeX
 import com.wk2.climate.ui.holdRepeatTarget
 import com.wk2.climate.ui.rememberPressState
 
-/** The popup's left edge in bar coordinates: right-aligned to the volume cell, which ends the bar. */
-val volumePopupX: Dp get() = Dimens.barWidth - Dimens.volumePopupWidth
+/** The popup's left edge in screen coordinates: centred under the status bar's volume button. */
+val volumePopupX: Dp get() = statusVolumeX + (Dimens.statusVolumeWidth - Dimens.volumePopupWidth) / 2
 
 /**
- * Volume up, the level, volume down: what the volume cell opens, flush on top
- * of the bar. The slim bar has no room for two 96dp arrows, so they live here.
+ * Volume up, the level, volume down: what the status bar's volume button
+ * opens, flush under the status bar. The status bar has no room for two 96dp
+ * arrows, so they live here.
  * Rendered from [volume]; each step dispatches and changes nothing locally.
  */
 @Composable

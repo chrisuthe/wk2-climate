@@ -26,21 +26,31 @@ object Dimens {
     val barWidth = 1080.dp
 
     /**
-     * One row of fifteen equal cells in three groups of five: driver climate,
-     * the five nav buttons, passenger climate and volume. Thirteen of them are
-     * targets and two are temperature readouts, and 13 x 96 does not fit in
-     * 1080, so the slim bar trades width for height: each cell is 72 wide and
-     * the full 136 tall, which is more area than a 96 x 96 square. See
-     * [barMinTargetWidth]; `barLayout` and BarGeometryTest hold the rest.
+     * One row in three 360dp groups: driver climate, the five nav buttons,
+     * passenger climate. Each climate group is a stepper, the readout, a
+     * stepper and the seat button, mirrored on the passenger side so both
+     * seats sit against the nav group and both stepper pairs reach the ends.
+     *
+     * 96dp-wide targets do not all fit in 1080, so the slim bar trades width
+     * for height: every target is at least [barMinTargetWidth] wide and the
+     * full 136 tall, which is more area than a 96 x 96 square. The nav and
+     * seat cells take that floor; the width it frees goes to the steppers and
+     * the readout. `barLayout` and BarGeometryTest hold the rest.
      */
     val barCell = 72.dp
     val barGroup = barCell * 5
+    val barStepper = 88.dp
+    val barReadout = barGroup - barStepper * 2 - barCell
     val barMinTargetWidth = 72.dp
 
     // ---- the top status bar ----
     // `settings put global aaos_statusbar_height 76`.
     val statusBarHeight = 76.dp
     val statusBarButton = 76.dp
+    /** Wider than the square buttons: the speaker and a two-digit level. */
+    val statusVolumeWidth = 96.dp
+    /** The right-hand buttons' gap to the screen's edge. */
+    val statusBarEndInset = 8.dp
 
     // ---- the seat menus, which float above the bar in their own window ----
     // Measured from a screenshot of the design at ~1.25 px/dp, so approximate;
@@ -56,7 +66,7 @@ object Dimens {
     val seatMenuLabelX = 74.dp        // label's left edge from the menu's left edge
     val seatMenuStateInset = 24.dp    // state text's right edge from the menu's right edge
 
-    // ---- the volume popup, above the volume cell ----
+    // ---- the volume popup, below the status bar's volume button ----
     val volumePopupWidth = 144.dp
     val volumePopupStep = 96.dp
     val volumePopupReadout = 72.dp    // not tappable

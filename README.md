@@ -16,11 +16,11 @@
 > With them set, the app draws an AAOS-style frame around app content:
 >
 > - a **136dp bottom bar** at `[0,1784][1080,1920]`, one row: driver
->   `− 70° +`, driver seat and heated wheel | Home/Maps, Apps, Phone, Media,
->   Climate | passenger seat, passenger `− 70° +` and volume (tap for up/down);
+>   `− 70° +` and driver seat (its menu holds the heated wheel) | Home/Maps,
+>   Apps, Phone, Media, Climate | passenger seat and passenger `− 70° +`;
 > - a **76dp status bar** at `[0,0][1080,76]`: Bluetooth, cellular, Wi-Fi and a
 >   brightness button | the time and the outside temperature from the truck |
->   notifications and settings;
+>   volume (tap for up/down), notifications and settings;
 > - the climate page between them at `[0,76][1080,1784]`.
 >
 > The nav buttons open the launcher's own screens (`CarLauncher`,
@@ -93,7 +93,7 @@ fan, and seat cooling on `HIGH` both sides.
 
 | | |
 |---|---|
-| **Screen 2a — the bar** | On this branch: replaces the system bar in place at `[0,1784][1080,1920]`. Both setpoints, a seat button each side that shows that seat's heat or cool level and opens a menu for it, the heated wheel, five nav buttons, and volume. |
+| **Screen 2a — the bar** | On this branch: replaces the system bar in place at `[0,1784][1080,1920]`. Both setpoints, a seat button each side that shows that seat's heat or cool level and opens a menu for it (the driver's holds the heated wheel), and five nav buttons. Volume is on the status bar. |
 | **Status bar** | On this branch: `[0,0][1080,76]`. Connectivity, brightness, the time and outside temperature, notifications and settings. |
 | **Screen 1d — the panel** | Opens over app content at `[0,76][1080,1784]` on this branch, so both bars stay visible around it. Zones, fan, four airflow modes, seven mode tiles, comfort grid, hold-to-confirm power-off. |
 | **Setup** | The launcher screen: the car, the setup answers as switches, the theme (AUTO, LIGHT or DARK), and auto climate at start. |

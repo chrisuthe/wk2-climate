@@ -7,6 +7,7 @@ import com.wk2.climate.bus.Question
 import com.wk2.climate.bus.SeatSide
 import com.wk2.climate.bus.VehicleCatalog
 import com.wk2.climate.design.Dimens
+import com.wk2.climate.design.Type
 import com.wk2.climate.ui.bar.BarCell
 import com.wk2.climate.ui.bar.BarCell.DRIVER_DOWN
 import com.wk2.climate.ui.bar.BarCell.DRIVER_SEAT
@@ -21,13 +22,10 @@ import com.wk2.climate.ui.bar.BarCell.PASSENGER_DOWN
 import com.wk2.climate.ui.bar.BarCell.PASSENGER_SEAT
 import com.wk2.climate.ui.bar.BarCell.PASSENGER_TEMP
 import com.wk2.climate.ui.bar.BarCell.PASSENGER_UP
-import com.wk2.climate.ui.bar.BarCell.VOLUME
-import com.wk2.climate.ui.bar.BarCell.WHEEL
 import com.wk2.climate.ui.bar.barLayout
 import com.wk2.climate.ui.bar.seatMenuHeight
 import com.wk2.climate.ui.bar.seatMenuRows
 import com.wk2.climate.ui.bar.seatMenuX
-import com.wk2.climate.ui.bar.volumePopupX
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -76,14 +74,44 @@ class BarGeometryTest {
     }
 
     @Test
-    fun `WK2 all yes is the mockup's row, fifteen cells edge to edge`() = assertEquals(
-        listOf(
-            DRIVER_DOWN, DRIVER_TEMP, DRIVER_UP, DRIVER_SEAT, WHEEL,
-            NAV_HOME, NAV_APPS, NAV_PHONE, NAV_MEDIA, NAV_CLIMATE,
-            PASSENGER_SEAT, PASSENGER_DOWN, PASSENGER_TEMP, PASSENGER_UP, VOLUME,
-        ).mapIndexed { i, c -> c to Dimens.barCell * i },
-        barLayout(f()).map { it.cell to it.x },
-    )
+    fun `WK2 all yes is thirteen cells edge to edge`() {
+        val row = barLayout(f())
+        assertEquals(
+            listOf(
+                DRIVER_DOWN to 0, DRIVER_TEMP to 88, DRIVER_UP to 200, DRIVER_SEAT to 288,
+                NAV_HOME to 360, NAV_APPS to 432, NAV_PHONE to 504, NAV_MEDIA to 576, NAV_CLIMATE to 648,
+                PASSENGER_SEAT to 720, PASSENGER_DOWN to 792, PASSENGER_TEMP to 880, PASSENGER_UP to 992,
+            ).map { (c, x) -> c to x.dp },
+            row.map { it.cell to it.x },
+        )
+        row.zipWithNext { a, b -> assertEquals("gap after ${a.cell}", a.x + a.width, b.x) }
+        assertEquals(Dimens.barWidth, row.last().x + row.last().width)
+    }
+
+    @Test
+    fun `the climate groups mirror each other about the bar's centre`() {
+        val row = barLayout(f()).associateBy { it.cell }
+        for ((driver, passenger) in listOf(
+            DRIVER_DOWN to PASSENGER_UP, DRIVER_TEMP to PASSENGER_TEMP,
+            DRIVER_UP to PASSENGER_DOWN, DRIVER_SEAT to PASSENGER_SEAT,
+        )) {
+            val d = row.getValue(driver)
+            val p = row.getValue(passenger)
+            assertEquals("$driver and $passenger differ in width", d.width, p.width)
+            assertEquals("$passenger is not $driver's mirror", Dimens.barWidth - d.x - d.width, p.x)
+        }
+    }
+
+    @Test
+    fun `the freed width goes to the steppers and the readouts`() {
+        assertEquals(Dimens.barGroup, Dimens.barStepper * 2 + Dimens.barReadout + Dimens.barCell)
+        assertTrue(Dimens.barStepper > Dimens.barCell)
+        assertTrue(Dimens.barReadout > Dimens.barStepper)
+        // The widest word, HIGH, at an ExtraBold cap width of ~0.75em, inside the cell.
+        assertTrue(Type.barTempWord.fontSize.value * 0.75f * 4 < Dimens.barReadout.value - 16)
+        // Two digits and the degree mark, at ~0.62em a digit.
+        assertTrue(Type.barTemp.fontSize.value * 0.62f * 2 + Type.barTempDegree.fontSize.value * 0.5f < Dimens.barReadout.value - 16)
+    }
 
     @Test
     fun `the three groups are thirds of the bar`() {
@@ -132,24 +160,23 @@ class BarGeometryTest {
         for (car in everyCar) {
             val row = barLayout(car)
             assertEquals(0.dp, row.single { it.cell == DRIVER_DOWN }.x)
-            assertEquals(Dimens.barWidth - Dimens.barCell, row.single { it.cell == VOLUME }.x)
+            row.singleOrNull { it.cell == PASSENGER_UP }?.let { assertEquals(Dimens.barWidth, it.x + it.width) }
         }
     }
 
     @Test
     fun `no wheel, no seats, one zone hides those cells`() {
         val bare = barLayout(f(heat = false, vent = false, wheel = false, dual = false)).map { it.cell }
-        for (gone in listOf(WHEEL, DRIVER_SEAT, PASSENGER_SEAT, PASSENGER_DOWN, PASSENGER_TEMP, PASSENGER_UP)) {
+        for (gone in listOf(DRIVER_SEAT, PASSENGER_SEAT, PASSENGER_DOWN, PASSENGER_TEMP, PASSENGER_UP)) {
             assertFalse("$gone is drawn", gone in bare)
         }
-        assertTrue(DRIVER_TEMP in bare && VOLUME in bare)
+        assertTrue(DRIVER_TEMP in bare)
     }
 
     @Test
-    fun `wheel only is a wheel button and no driver seat`() {
+    fun `wheel only is a driver seat button and no passenger seat`() {
         val row = barLayout(f(heat = false, vent = false)).map { it.cell }
-        assertTrue(WHEEL in row)
-        assertFalse(DRIVER_SEAT in row)
+        assertTrue(DRIVER_SEAT in row)
         assertFalse(PASSENGER_SEAT in row)
     }
 
@@ -160,11 +187,13 @@ class BarGeometryTest {
     )
 
     @Test
-    fun `menus have one row per seat control, the wheel being on the bar`() {
-        assertEquals(2, seatMenuRows(SeatSide.DRIVER, f()))
+    fun `menus have one row per control, the wheel in the driver's`() {
+        assertEquals(3, seatMenuRows(SeatSide.DRIVER, f()))
         assertEquals(2, seatMenuRows(SeatSide.PASSENGER, f()))
+        assertEquals(2, seatMenuRows(SeatSide.DRIVER, f(vent = false)))
         // Heat alone is a direct tap, not a one-row menu.
-        assertEquals(0, seatMenuRows(SeatSide.DRIVER, f(vent = false)))
+        assertEquals(0, seatMenuRows(SeatSide.DRIVER, f(vent = false, wheel = false)))
+        assertEquals(0, seatMenuRows(SeatSide.PASSENGER, f(vent = false)))
     }
 
     @Test
@@ -193,16 +222,6 @@ class BarGeometryTest {
             assertTrue("$side menu misses its button", seatMenuX(side) <= seat.x)
             assertTrue("$side menu misses its button", seat.x + seat.width <= seatMenuX(side) + Dimens.seatMenuWidth)
         }
-    }
-
-    @Test
-    fun `the volume popup sits over the volume cell and its steps clear the floor`() {
-        val volume = barLayout(f()).single { it.cell == VOLUME }
-        assertTrue(volumePopupX <= volume.x)
-        assertEquals(Dimens.barWidth, volumePopupX + Dimens.volumePopupWidth)
-        assertTrue(Dimens.volumePopupStep >= Dimens.minTarget)
-        assertTrue(Dimens.volumePopupWidth >= Dimens.minTarget)
-        assertEquals(Dimens.volumePopupHeight, Dimens.volumePopupStep * 2 + Dimens.volumePopupReadout)
     }
 
     @Test

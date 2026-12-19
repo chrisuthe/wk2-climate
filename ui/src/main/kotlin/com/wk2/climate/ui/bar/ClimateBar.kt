@@ -1,10 +1,7 @@
 package com.wk2.climate.ui.bar
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -48,19 +45,20 @@ import java.util.Locale
  * `aaos_navbar_height`, and claiming more would cover app content. Screen 1d
  * opens *over* app content instead, between this and the status bar.
  *
- * `[driver − 70° +, seat, wheel] | [home, apps, phone, media, climate] |
- * [passenger seat, − 70° +, volume]`, laid out by [barLayout]. Rendered
+ * `[driver − 70° +, seat] | [home, apps, phone, media, climate] |
+ * [passenger seat, − 70° +]`, laid out by [barLayout]. Rendered
  * entirely from [state]; every climate tap dispatches a [Command] and mutates
  * nothing locally. The nav buttons ask the caller to open something
  * ([onNav]); CLIMATE toggles the panel.
  *
- * [seatMenuOpen] and [volumeOpen] are which popup is up, so its cell can paint
- * itself open; the popups are separate windows the service owns.
+ * [seatMenuOpen] is which menu is up, so its seat button can paint itself
+ * open; the menus are separate windows the service owns. Volume lives on the
+ * status bar.
  *
  * Until the vehicle has reported its first climate signal the climate cells
  * render *indeterminate* -- see [ClimateState.hasClimateData]. Nothing is lit
- * and the readouts are muted. Nav and volume do not depend on climate and stay
- * fully live.
+ * and the readouts are muted. Nav does not depend on climate and stays fully
+ * live.
  */
 @Composable
 fun ClimateBar(
@@ -74,12 +72,9 @@ fun ClimateBar(
     onToggleClimate: () -> Unit,
     seatMenuOpen: SeatSide?,
     onSeatButton: (SeatSide) -> Unit,
-    volumeOpen: Boolean,
-    onVolume: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val live = state.hasClimateData
-    val cell = Modifier.width(Dimens.barCell).fillMaxHeight()
     // While the panel is up it is what the driver is looking at, so CLIMATE
     // holds the pill rather than the app beneath.
     val active = if (panelOpen) null else activeNav
@@ -92,7 +87,7 @@ fun ClimateBar(
             .groupDividers(palette.divider),
     ) {
         for (placed in barLayout(features)) {
-            val at = cell.offset(x = placed.x)
+            val at = Modifier.width(placed.width).fillMaxHeight().offset(x = placed.x)
             when (placed.cell) {
                 BarCell.DRIVER_DOWN -> Stepper(palette, "\u2212", palette.cool, at) { onCommand(Command.TEMP_L_DOWN) }
                 BarCell.DRIVER_TEMP -> TempReadout(palette, live, state.tempLeft, at)
@@ -101,16 +96,9 @@ fun ClimateBar(
                     palette = palette,
                     side = SeatSide.DRIVER,
                     indicator = SeatIndicator.of(state.seatHeatL, state.seatVentL),
-                    wheelOn = false,
+                    wheelOn = live && state.wheelHeatOn && features.has(Command.WHEEL_HEAT),
                     menuOpen = seatMenuOpen == SeatSide.DRIVER,
                     onClick = { onSeatButton(SeatSide.DRIVER) },
-                    modifier = at,
-                )
-                BarCell.WHEEL -> WheelButton(
-                    palette = palette,
-                    live = live,
-                    on = state.wheelHeatOn,
-                    onClick = { onCommand(Command.WHEEL_HEAT) },
                     modifier = at,
                 )
                 BarCell.NAV_HOME -> NavButton(palette, ChromeGlyph.MAP_PIN, active == ChromeTarget.HOME, at) { onNav(ChromeTarget.HOME) }
@@ -130,7 +118,6 @@ fun ClimateBar(
                 BarCell.PASSENGER_DOWN -> Stepper(palette, "\u2212", palette.cool, at) { onCommand(Command.TEMP_R_DOWN) }
                 BarCell.PASSENGER_TEMP -> TempReadout(palette, live, state.tempRight, at)
                 BarCell.PASSENGER_UP -> Stepper(palette, "+", palette.warmBright, at) { onCommand(Command.TEMP_R_UP) }
-                BarCell.VOLUME -> VolumeCell(palette, state.volume, volumeOpen, at, onVolume)
             }
         }
     }
@@ -219,23 +206,5 @@ private fun NavButton(
                 ),
         )
         ChromeIcon(glyph, palette.ink, 30.dp)
-    }
-}
-
-/** The speaker and the level. A tap opens the volume popup above it. */
-@Composable
-private fun VolumeCell(palette: Palette, volume: Int?, open: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val (interaction, pressed) = rememberPressState()
-    Row(
-        modifier
-            .background(if (open || pressed.value) palette.surfaceRaised else Color.Transparent)
-            .target(interaction, onClick = onClick),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ChromeIcon(ChromeGlyph.VOLUME, palette.ink, 24.dp)
-        Spacer(Modifier.width(4.dp))
-        // Never animate the numeral: a moving number is unreadable at a glance.
-        BasicText(text = volume?.toString() ?: "--", style = Type.barVolume.copy(color = palette.ink))
     }
 }

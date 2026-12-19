@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -16,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.wk2.climate.bus.OutsideTemp
 import com.wk2.climate.design.Dimens
@@ -43,11 +45,21 @@ fun statusCentre(time: String, outsideRaw: Int?): String {
 }
 
 /**
+ * The volume button's left edge: the right-hand row is volume, notifications,
+ * settings, ending [Dimens.statusBarEndInset] from the screen's edge.
+ */
+val statusVolumeX: Dp
+    get() = Dimens.barWidth - Dimens.statusBarEndInset - Dimens.statusBarButton * 2 - Dimens.statusVolumeWidth
+
+/**
  * The AAOS status bar: 1080 x 76 over the system status bar, which
  * `aaos_statusbar_height` sets to the same height. Connectivity and the
  * brightness button on the left, the time and outside temperature in the
- * centre, notifications and settings on the right. Every button is the bar's
- * full 76dp tall; the indicators are readouts and take no touches.
+ * centre, volume, notifications and settings on the right. Every button is
+ * the bar's full 76dp tall; the indicators are readouts and take no touches.
+ *
+ * Volume shows the speaker and the level; a tap asks the caller to open the
+ * volume popup below it ([onVolume]), and [volumeOpen] paints it open.
  */
 @Composable
 fun StatusBar(
@@ -56,6 +68,9 @@ fun StatusBar(
     centre: String,
     unseenNotification: Boolean,
     onOpen: (ChromeTarget) -> Unit,
+    volume: Int?,
+    volumeOpen: Boolean,
+    onVolume: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -81,10 +96,11 @@ fun StatusBar(
         )
 
         Row(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 8.dp),
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = Dimens.statusBarEndInset),
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            VolumeButton(palette, volume, volumeOpen, onVolume)
             StatusButton(palette, ChromeGlyph.BELL, dot = unseenNotification) { onOpen(ChromeTarget.NOTIFICATIONS) }
             StatusButton(palette, ChromeGlyph.SETTINGS, dot = false) { onOpen(ChromeTarget.SETTINGS) }
         }
@@ -130,6 +146,25 @@ private fun StatusButton(palette: Palette, glyph: ChromeGlyph, dot: Boolean, onC
                     .background(BADGE, CircleShape),
             )
         }
+    }
+}
+
+/** The speaker and the level, the bar's full height. */
+@Composable
+private fun VolumeButton(palette: Palette, volume: Int?, open: Boolean, onClick: () -> Unit) {
+    val (interaction, pressed) = rememberPressState()
+    Row(
+        Modifier
+            .size(width = Dimens.statusVolumeWidth, height = Dimens.statusBarButton)
+            .background(if (open || pressed.value) palette.surfaceRaised else Color.Transparent)
+            .target(interaction, onClick = onClick),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ChromeIcon(ChromeGlyph.VOLUME, palette.ink, 28.dp)
+        Spacer(Modifier.width(4.dp))
+        // Never animate the numeral: a moving number is unreadable at a glance.
+        BasicText(text = volume?.toString() ?: "--", style = Type.statusVolume.copy(color = palette.ink))
     }
 }
 
