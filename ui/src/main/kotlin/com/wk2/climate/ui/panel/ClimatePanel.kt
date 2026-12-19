@@ -51,7 +51,7 @@ fun ClimatePanel(
     palette: Palette,
     state: ClimateState,
     features: Features,
-    outsideF: Int?,
+    outside: String?,
     onCommand: (Command) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -120,7 +120,7 @@ fun ClimatePanel(
         ) {
             PanelHeader(
                 palette = palette,
-                outsideF = outsideF,
+                outside = outside,
                 onClose = onClose,
                 pages = pages,
                 page = page,

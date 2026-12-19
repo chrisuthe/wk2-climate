@@ -45,11 +45,13 @@ import com.wk2.climate.bus.ClimateState
 import com.wk2.climate.bus.Command
 import com.wk2.climate.bus.FakeVehicleBus
 import com.wk2.climate.bus.Features
+import com.wk2.climate.bus.OutsideTemp
 import com.wk2.climate.bus.Question
 import com.wk2.climate.bus.VehicleCatalog
 import com.wk2.climate.bus.SeatSide
 import com.wk2.climate.bus.SeatSlot
 import com.wk2.climate.bus.Signal
+import com.wk2.climate.bus.TempUnit
 import com.wk2.climate.design.Dimens
 import com.wk2.climate.design.Palette
 import com.wk2.climate.ui.bar.ClimateBar
@@ -95,9 +97,10 @@ private fun Harness(bus: FakeVehicleBus) {
     val palette = Palette.forNight(state.isNight)
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
 
-    // Screen 1d's header shows the outside temperature; OUT below cycles it
-    // through the values that used to matter, plus null for "not decoded".
-    var outsideF by remember { mutableStateOf<Int?>(null) }
+    // Screen 1d's header and the status bar show the outside temperature; OUT
+    // below cycles the raw word through both units, plus null for "not decoded".
+    var outsideRaw by remember { mutableStateOf<Int?>(null) }
+    val outside = OutsideTemp.label(outsideRaw)
 
     // CAR below steps through [presets]; every bar, panel and menu draws from it.
     var presetIndex by remember { mutableIntStateOf(0) }
@@ -133,7 +136,7 @@ private fun Harness(bus: FakeVehicleBus) {
                 palette = palette,
                 state = state,
                 features = features,
-                outsideF = outsideF,
+                outside = outside,
                 onCommand = { bus.send(it) },
                 onClose = { showPanel = false },
             )
@@ -155,7 +158,7 @@ private fun Harness(bus: FakeVehicleBus) {
             StatusBar(
                 palette = Palette.CHROME,
                 connectivity = Connectivity(bluetooth = true, cellular = true, wifi = false),
-                centre = statusCentre("5:41", outsideF, state.tempUnit),
+                centre = statusCentre("5:41", outsideRaw),
                 unseenNotification = true,
                 onOpen = {},
             )
@@ -164,7 +167,7 @@ private fun Harness(bus: FakeVehicleBus) {
                     palette = palette,
                     state = state,
                     features = features,
-                    outsideF = outsideF,
+                    outside = outside,
                     onCommand = { bus.send(it) },
                     onClose = { panelOverBar = false },
                     modifier = Modifier.weight(1f),
@@ -339,8 +342,8 @@ private fun Harness(bus: FakeVehicleBus) {
             Key("REFRESH", palette) { bus.refresh() }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Key("OUT ${outsideF ?: "—"}", palette) {
-                outsideF = when (outsideF) { null -> 20; 20 -> 95; else -> null }
+            Key("OUT ${outside ?: "—"}", palette) {
+                outsideRaw = OUTSIDE_CYCLE[(OUTSIDE_CYCLE.indexOf(outsideRaw) + 1) % OUTSIDE_CYCLE.size]
             }
             Key("SEAT R", palette) { bus.send(Command.SEAT_HEAT_R) }
             Key("VENT L", palette) { bus.send(Command.SEAT_VENT_L) }
@@ -420,6 +423,15 @@ private class Preset(val name: String, val features: Features)
  * with a REAR page. Preset 1 is the WK2 regression gate: it must draw exactly
  * what the harness drew before vehicles existed.
  */
+/** What OUT steps through: no reading, then words in each unit. */
+private val OUTSIDE_CYCLE: List<Int?> = listOf(
+    null,
+    OutsideTemp.word(20.0, TempUnit.FAHRENHEIT),
+    OutsideTemp.word(95.0, TempUnit.FAHRENHEIT),
+    OutsideTemp.word(-2.0, TempUnit.CELSIUS),
+    OutsideTemp.word(35.0, TempUnit.CELSIUS),
+)
+
 private val presets: List<Preset> = run {
     val wk2 = VehicleCatalog.bundled()[2687350]!!.table
     val cherokee = VehicleCatalog.bundled()[2621814]!!.table

@@ -17,7 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.wk2.climate.bus.TempUnit
+import com.wk2.climate.bus.OutsideTemp
 import com.wk2.climate.design.Dimens
 import com.wk2.climate.design.Palette
 import com.wk2.climate.design.Type
@@ -25,7 +25,6 @@ import com.wk2.climate.ui.ChromeGlyph
 import com.wk2.climate.ui.ChromeIcon
 import com.wk2.climate.ui.rememberPressState
 import com.wk2.climate.ui.target
-import kotlin.math.roundToInt
 
 /** Connectivity as the head unit reports it. Null is "cannot tell", drawn faint. */
 data class Connectivity(
@@ -36,14 +35,10 @@ data class Connectivity(
 
 /**
  * The status bar's centre: the time, and the outside temperature when the
- * truck has reported one, in the unit the truck displays.
+ * truck has reported one, as [OutsideTemp.label] renders it for the panel.
  */
-fun statusCentre(time: String, outsideF: Int?, unit: TempUnit): String {
-    if (outsideF == null) return time
-    val shown = when (unit) {
-        TempUnit.FAHRENHEIT -> "$outsideF\u00B0F"
-        TempUnit.CELSIUS -> "${((outsideF - 32) * 5 / 9.0).roundToInt()}\u00B0C"
-    }
+fun statusCentre(time: String, outsideRaw: Int?): String {
+    val shown = OutsideTemp.label(outsideRaw) ?: return time
     return "$time \u00B7 $shown"
 }
 

@@ -1,6 +1,7 @@
 package com.wk2.climate.ui
 
 import androidx.compose.ui.graphics.vector.PathParser
+import com.wk2.climate.bus.OutsideTemp
 import com.wk2.climate.bus.TempUnit
 import com.wk2.climate.ui.chrome.ChromeTarget
 import com.wk2.climate.ui.chrome.LaunchStep
@@ -64,10 +65,22 @@ class ChromeTest {
     }
 
     @Test
-    fun `the centre shows time and outside temperature in the truck's unit`() {
-        assertEquals("5:41 \u00B7 28\u00B0F", statusCentre("5:41", 28, TempUnit.FAHRENHEIT))
-        assertEquals("5:41 \u00B7 -2\u00B0C", statusCentre("5:41", 28, TempUnit.CELSIUS))
-        assertEquals("17:41", statusCentre("17:41", null, TempUnit.FAHRENHEIT))
+    fun `the centre shows outside temperature in the unit the outside word carries`() {
+        val fahrenheit = OutsideTemp.word(28.0, TempUnit.FAHRENHEIT)
+        val celsius = OutsideTemp.word(-2.0, TempUnit.CELSIUS)
+        assertEquals("5:41 \u00B7 28\u00B0F", statusCentre("5:41", fahrenheit))
+        assertEquals("5:41 \u00B7 -2\u00B0C", statusCentre("5:41", celsius))
+        assertEquals("17:41", statusCentre("17:41", null))
+        assertEquals("17:41", statusCentre("17:41", 0))
+    }
+
+    @Test
+    fun `the centre matches the panel header whatever the setpoint unit says`() {
+        // The truck that showed 28 F on the panel and -2 C on the status bar:
+        // the outside word said Fahrenheit while U_AIR_TEMP_UNIT read Celsius.
+        val raw = OutsideTemp.word(28.0, TempUnit.FAHRENHEIT)
+        assertEquals("5:41 \u00B7 ${OutsideTemp.label(raw)}", statusCentre("5:41", raw))
+        assertEquals("28\u00B0F", OutsideTemp.label(raw))
     }
 
     @Test

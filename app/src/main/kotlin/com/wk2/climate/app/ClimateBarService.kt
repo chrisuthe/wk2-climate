@@ -430,7 +430,7 @@ class ClimateBarService : AccessibilityService() {
             StatusBar(
                 palette = palette,
                 connectivity = net,
-                centre = statusCentre(time, OutsideTemp.outsideF(state[Signal.TEMP_OUT]), state.tempUnit),
+                centre = statusCentre(time, state[Signal.TEMP_OUT]),
                 unseenNotification = unseenNotification.value,
                 onOpen = ::openChrome,
             )
@@ -1296,7 +1296,7 @@ class ClimateBarService : AccessibilityService() {
             palette = Palette.forMode(theme, state.isNight),
             state = state,
             features = features,
-            outsideF = OutsideTemp.outsideF(state[Signal.TEMP_OUT]),
+            outside = OutsideTemp.label(state[Signal.TEMP_OUT]),
             maxAcActive = if (maxKind(features, force) == MaxAcKind.SYNTHESIZED) maxRecord != null else null,
             onCommand = { driverSend(it) },
             onClose = { requestPanelClose() },
