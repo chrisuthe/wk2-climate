@@ -31,7 +31,7 @@ import com.wk2.climate.ui.rememberPressState
 import com.wk2.climate.ui.target
 
 /**
- * A seat button: one of the two 128 x 96 cells at the ends of the bar's top
+ * A seat button: a 72 x 136 cell in its side's climate group of the bar's
  * row. It **shows** the seat's state and **opens** that seat's menu; it never
  * dispatches a vehicle command itself.
  *
@@ -77,7 +77,7 @@ fun SeatButton(
 
     Box(
         modifier
-            .width(Dimens.seatButton)
+            .width(Dimens.barCell)
             .fillMaxHeight()
             .background(
                 if (menuOpen || pressed.value) palette.surfaceRaised else Color.Transparent,
