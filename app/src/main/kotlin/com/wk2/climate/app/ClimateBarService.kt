@@ -2,6 +2,8 @@ package com.wk2.climate.app
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
+import android.app.Notification
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -70,6 +72,16 @@ import com.wk2.climate.ui.bar.ClimateBar
 import com.wk2.climate.ui.bar.SeatMenu
 import com.wk2.climate.ui.bar.seatMenuHeight
 import com.wk2.climate.ui.bar.seatMenuX
+import com.wk2.climate.ui.bar.VolumePopup
+import com.wk2.climate.ui.bar.volumePopupX
+import com.wk2.climate.ui.chrome.ChromeTarget
+import com.wk2.climate.ui.chrome.LaunchStep
+import com.wk2.climate.ui.chrome.LauncherContract
+import com.wk2.climate.ui.chrome.StatusBar
+import com.wk2.climate.ui.chrome.statusCentre
+import android.text.format.DateFormat
+import androidx.compose.runtime.produceState
+import java.util.Date
 import com.wk2.climate.ui.panel.ClimatePanel
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -112,6 +124,26 @@ class ClimateBarService : AccessibilityService() {
 
     private lateinit var bus: SyuVehicleBus
     private lateinit var barHost: ComposeOverlayHost
+
+    /** The 76dp status bar along the top. Independent of the bus: it drives no climate. */
+    private lateinit var statusHost: ComposeOverlayHost
+    private var connectivity: ConnectivityWatch? = null
+
+    /** A notification was posted since the driver last opened the drawer. */
+    private val unseenNotification = mutableStateOf(false)
+
+    /** Which nav button's screen is in front, from window-state events; see [onAccessibilityEvent]. */
+    private val activeNav = mutableStateOf<ChromeTarget?>(null)
+
+    /**
+     * The volume popup's window, which exists only while it is open, with the
+     * same lifetime story as [menuHost]. [volumeOutsideClosedAt] is the
+     * re-tap guard: a tap on the volume cell reaches the popup as an outside
+     * touch first, so without it the same tap would close and reopen it.
+     */
+    private var volumeHost: ComposeOverlayHost? = null
+    private val volumeOpen = mutableStateOf(false)
+    private var volumeOutsideClosedAt = Long.MIN_VALUE / 2
 
     /**
      * What every overlay draws at, and what every pixel size here is computed
@@ -259,6 +291,8 @@ class ClimateBarService : AccessibilityService() {
         teardown()
         bus = SyuVehicleBus(this).also { it.connect() }
         barHost = ComposeOverlayHost(this, fixedDensity)
+        statusHost = ComposeOverlayHost(this, fixedDensity)
+        connectivity = ConnectivityWatch(this).also { it.start() }
         store = VehicleStore(this)
         themeStore = ThemeStore(this)
         autoStore = AutoClimateStore(this)
@@ -277,6 +311,7 @@ class ClimateBarService : AccessibilityService() {
             it.launch { followSynthMax() }
             it.launch { recordCanbusId() }
             it.launch { followBus() }
+            it.launch { followStatusBar() }
             // The *same* scope, so teardown() cancels this with everything
             // else. A second scope, or a coroutine launched anywhere it could
             // outlive this connection, is the bug this file exists to prevent.
@@ -289,7 +324,7 @@ class ClimateBarService : AccessibilityService() {
      *
      * Design rule 6: `com.syu.air` keeps running underneath, and nothing we do
      * may leave the vehicle with no climate control. Our window consumes
-     * **every** touch in `[0,1693][1080,1920]` with zero leakage — measured on
+     * **every** touch in `[0,1784][1080,1920]` with zero leakage — measured on
      * the vehicle — so if the bus is dead the bar is not merely useless, it is
      * an opaque lid over the only working climate UI in a vehicle with no
      * physical HVAC controls. Removing the window hands the factory bar back,
@@ -350,6 +385,59 @@ class ClimateBarService : AccessibilityService() {
         val nav = WindowInsets.Type.navigationBars()
         return insets.isVisible(nav) || insets.getInsetsIgnoringVisibility(nav) == Insets.NONE
     }
+
+    /**
+     * Shows the status bar while the system status bar is on screen, and hides
+     * it with the system's when the app in front goes full screen -- the same
+     * rule the bar follows for the navigation bar.
+     */
+    private suspend fun followStatusBar() {
+        NavBarWatch.follow(NAV_BAR_POLL_MS, ::statusBarShown).collect { shown ->
+            if (shown) showStatusBar() else if (statusHost.isShowing) statusHost.hide()
+        }
+    }
+
+    private fun statusBarShown(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return true
+        val insets = getSystemService(WindowManager::class.java).currentWindowMetrics.windowInsets
+        val bars = WindowInsets.Type.statusBars()
+        return insets.isVisible(bars) || insets.getInsetsIgnoringVisibility(bars) == Insets.NONE
+    }
+
+    private fun showStatusBar() {
+        if (statusHost.isShowing) return
+        try {
+            statusHost.show(statusWindowParams()) { StatusContent() }
+        } catch (t: Throwable) {
+            // Unlike the bar, nothing here stands between the driver and climate.
+            Log.e(TAG, "could not add the status bar window", t)
+        }
+    }
+
+    @Composable
+    private fun StatusContent() {
+        val state by bus.state.collectAsState()
+        val net by checkNotNull(connectivity).state.collectAsState()
+        val time by produceState(clockText()) {
+            while (true) {
+                value = clockText()
+                // To the next minute boundary, so the clock turns over on time.
+                delay(60_000L - System.currentTimeMillis() % 60_000L)
+            }
+        }
+        val palette = Palette.CHROME
+        Box(Modifier.fillMaxSize().background(palette.surface), contentAlignment = Alignment.TopStart) {
+            StatusBar(
+                palette = palette,
+                connectivity = net,
+                centre = statusCentre(time, OutsideTemp.outsideF(state[Signal.TEMP_OUT]), state.tempUnit),
+                unseenNotification = unseenNotification.value,
+                onOpen = ::openChrome,
+            )
+        }
+    }
+
+    private fun clockText(): String = DateFormat.getTimeFormat(this).format(Date())
 
     /**
      * Hands the bus the ready vehicle's command table, and takes it away the
@@ -558,7 +646,7 @@ class ClimateBarService : AccessibilityService() {
      * What a dead bus costs us: both windows, panel first.
      *
      * The same rule that pulls the bar pulls the panel, and more urgently. A
-     * bar we cannot drive is an opaque lid over 227px of the factory bar; an
+     * bar we cannot drive is an opaque lid over the factory bar; an
      * *open panel* we cannot drive is an opaque lid over the whole app area,
      * with every control rendering absent-as-off and no command reaching the
      * vehicle. Removing it hands the screen — and the factory bar beneath our
@@ -577,6 +665,7 @@ class ClimateBarService : AccessibilityService() {
      */
     private fun hidePanelAndBar() {
         closeSeatMenu()
+        closeVolume()
         closePanel()
         hideBar()
     }
@@ -696,7 +785,8 @@ class ClimateBarService : AccessibilityService() {
         // stops being one, so this is only ever empty for a frame.
         val features = (vehicle as? VehicleStatus.Ready)?.features ?: return
 
-        val palette = Palette.forMode(theme, state.isNight)
+        // AAOS chrome is dark whatever the theme; see Palette.CHROME.
+        val palette = Palette.CHROME
         // The window can be taller than the bar (see barWindowHeightPx): the
         // bar sits at the bottom and the rest is plain bar surface.
         Box(Modifier.fillMaxSize().background(palette.surface), contentAlignment = Alignment.BottomStart) {
@@ -705,41 +795,65 @@ class ClimateBarService : AccessibilityService() {
                 state = state,
                 features = features,
                 onCommand = { driverSend(it) },
-                // Both nav keys close the panel first when it is open.
-                //
-                // `performGlobalAction` dispatches to the *focused* app, and the
-                // panel window is FLAG_NOT_FOCUSABLE, so it is never the target --
-                // and a global action does not route through our own `onKeyEvent`
-                // either. Measured on the vehicle: with the panel open, BACK went
-                // to the app underneath and the panel stayed put.
-                //
-                // HOME gets the same treatment for a different reason: going home
-                // while the panel is up would leave our panel covering the
-                // launcher.
-                //
-                // The bar's BACK closes the seat menu too. It is already an
-                // outside touch on the menu window, but spec §4 lists BACK as a
-                // close route in its own right, so it is stated here rather than
-                // left to touch geometry.
-                onHome = {
-                    closeSeatMenu()
-                    requestPanelClose()
-                    performGlobalAction(GLOBAL_ACTION_HOME)
-                },
-                onBack = {
-                    closeSeatMenu()
-                    if (panelHost != null) requestPanelClose()
-                    else performGlobalAction(GLOBAL_ACTION_BACK)
-                },
+                onNav = ::openChrome,
+                activeNav = activeNav.value,
                 panelOpen = panelOpen.value,
                 onToggleClimate = {
                     closeSeatMenu()
+                    closeVolume()
                     if (panelOpen.value) requestPanelClose() else openPanel()
                 },
                 seatMenuOpen = seatMenu.value,
                 onSeatButton = ::onSeatButton,
+                volumeOpen = volumeOpen.value,
+                onVolume = ::onVolumeButton,
             )
         }
+    }
+
+    /**
+     * Opens a nav or status-bar target: the aaos-launcher-7870 activity, or
+     * the first fallback that starts. See [LauncherContract].
+     *
+     * The popups and the panel go first. Every target is another screen, and
+     * leaving our panel over it would hide what the driver asked for.
+     * `performGlobalAction` dispatches to the *focused* app and our windows are
+     * never focused, which is why the panel must be closed here rather than
+     * by the system -- measured on the vehicle with the old HOME button.
+     */
+    private fun openChrome(target: ChromeTarget) {
+        closeSeatMenu()
+        closeVolume()
+        requestPanelClose()
+        if (target == ChromeTarget.NOTIFICATIONS) unseenNotification.value = false
+        for (step in LauncherContract.steps(target)) {
+            if (tryLaunch(step)) return
+        }
+        Log.w(TAG, "nothing could open $target")
+    }
+
+    private fun tryLaunch(step: LaunchStep): Boolean = when (step) {
+        is LaunchStep.Start -> startSafely(
+            Intent(step.action).apply {
+                step.category?.let(::addCategory)
+                val pkg = step.pkg
+                val cls = step.cls
+                if (pkg != null && cls != null) setClassName(pkg, cls)
+            },
+        )
+        is LaunchStep.LaunchPackage -> packageManager.getLaunchIntentForPackage(step.pkg)?.let(::startSafely) ?: false
+        LaunchStep.GlobalHome -> performGlobalAction(GLOBAL_ACTION_HOME)
+        LaunchStep.GlobalNotifications -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+    }
+
+    private fun startSafely(intent: Intent): Boolean = try {
+        startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (e: ActivityNotFoundException) {
+        false
+    } catch (e: SecurityException) {
+        Log.w(TAG, "not allowed to start $intent", e)
+        false
     }
 
     /**
@@ -878,7 +992,7 @@ class ClimateBarService : AccessibilityService() {
      * menu. A side with nothing has no button to click.
      */
     private fun onSeatButton(side: SeatSide) {
-        when (val slot = readyFeatures()?.seatSlot(side)) {
+        when (val slot = readyFeatures()?.seatSlot(side, withWheel = false)) {
             is SeatSlot.Direct -> {
                 closeSeatMenu()
                 driverSend(slot.command)
@@ -943,6 +1057,86 @@ class ClimateBarService : AccessibilityService() {
             host.destroy()
             menuHost = null
             seatMenuLatch.close()
+        }
+    }
+
+    /** The volume cell. Opens the popup, or closes it when it is open. */
+    private fun onVolumeButton() {
+        if (volumeHost != null) {
+            closeVolume()
+            return
+        }
+        // This tap already closed the popup as an outside touch.
+        if (SystemClock.elapsedRealtime() - volumeOutsideClosedAt < SeatMenuLatch.DEFAULT_RETAP_WINDOW_MS) return
+        openVolume()
+    }
+
+    /**
+     * Adds the volume popup. Same rule as [applySeatMenu]: never create a
+     * window that cannot drive the vehicle.
+     */
+    private fun openVolume() {
+        if (scope == null || !::bus.isInitialized || !bus.connected.value) {
+            Log.w(TAG, "volume popup ignored — no vehicle bus, so it could drive nothing")
+            return
+        }
+        closeSeatMenu()
+        val host = ComposeOverlayHost(this, fixedDensity)
+        volumeHost = host
+        try {
+            host.show(volumeWindowParams(), onOutsideTouch = {
+                volumeOutsideClosedAt = SystemClock.elapsedRealtime()
+                closeVolume()
+            }) { VolumeContent() }
+            volumeOpen.value = true
+        } catch (t: Throwable) {
+            Log.e(TAG, "could not add the volume popup; the bar remains usable", t)
+            host.destroy()
+            volumeHost = null
+        }
+    }
+
+    /** Every route to a closed popup. Safe with none open. */
+    private fun closeVolume() {
+        volumeHost?.destroy()
+        volumeHost = null
+        volumeOpen.value = false
+    }
+
+    @Composable
+    private fun VolumeContent() {
+        val state by bus.state.collectAsState()
+        val theme by themeStore.mode.collectAsState()
+        var taps by remember { mutableIntStateOf(0) }
+        LaunchedEffect(taps) {
+            delay(Dimens.VOLUME_POPUP_IDLE_MS)
+            closeVolume()
+        }
+        VolumePopup(
+            palette = Palette.forMode(theme, state.isNight),
+            volume = state.volume,
+            onUp = { taps++; driverSend(Command.VOL_UP) },
+            onDown = { taps++; driverSend(Command.VOL_DOWN) },
+        )
+    }
+
+    /** Flush on top of the bar, right-aligned to the volume cell. Flags as [seatMenuWindowParams]. */
+    private fun volumeWindowParams(): WindowManager.LayoutParams {
+        val height = px(Dimens.volumePopupHeight)
+        return WindowManager.LayoutParams(
+            px(Dimens.volumePopupWidth),
+            height,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = px(volumePopupX)
+            y = displayHeightPx() - barWindowHeightPx() - height
         }
     }
 
@@ -1114,27 +1308,18 @@ class ClimateBarService : AccessibilityService() {
     }
 
     /**
-     * The panel covers app content but never the bar.
+     * The panel covers app content but never either bar: `[0,76][1080,1784]`
+     * on this head unit, from the bottom of the status bar's window to the top
+     * of the bar's, both measured on the **real** display ([displayHeightPx]).
      *
-     * The height is `displayMetrics.heightPixels`, which for a service is the
-     * **application** area — 1693px on this head unit, the display's 1920 less
-     * the 227px navigation-bar inset the bar occupies (`dumpsys window
-     * displays` reports `cur=1080x1920 app=1080x1693`). That is exactly the
-     * region screen 1d is laid out for, so it is used directly and *not*
-     * reduced again: the bar's [displayHeightPx] exists precisely because
-     * `heightPixels` is already inset-reduced, and subtracting the bar height
-     * from it a second time would land the panel at 1466px, short of the bar
-     * by its own height.
+     * Not `displayMetrics.heightPixels`: that is the application area, which
+     * includes the status bar on some ROMs and not on others, and the panel
+     * has to meet our own two windows exactly whichever it is.
      *
-     * Hardware that reserves no navigation-bar inset reports the whole display
-     * here instead, and the panel then covers the bar — the `wk2_panel` AVD
-     * does exactly that (`app=1080x1920`), which is why the emulator cannot
-     * demonstrate the bar remaining visible. The log line below prints all
-     * three numbers so which case a unit is in is one line away.
-     *
-     * No `FLAG_LAYOUT_NO_LIMITS`, which is the other half of the same point.
-     * The bar needs it to reach into the nav-bar region at all; the panel wants
-     * the default inset-reduced frame it would otherwise escape.
+     * No `FLAG_LAYOUT_NO_LIMITS`. The bar needs it to reach into the nav-bar
+     * region; the panel stays clear of it, so if the nav bar is taller than
+     * the bar (the setting is not applied) the frame clips it short rather
+     * than letting it run under the factory bar.
      *
      * `TYPE_ACCESSIBILITY_OVERLAY` again, so the panel is a trusted overlay the
      * system does not hide during permission dialogs, and `FLAG_NOT_FOCUSABLE`
@@ -1143,12 +1328,9 @@ class ClimateBarService : AccessibilityService() {
      * declined.
      */
     private fun panelWindowParams(): WindowManager.LayoutParams {
-        val height = resources.displayMetrics.heightPixels
-        Log.i(
-            TAG,
-            "panel window: y=0 app height=${height}px " +
-                "(display=${displayHeightPx()}px bar=${designBarHeightPx()}px)",
-        )
+        val top = statusWindowHeightPx()
+        val height = displayHeightPx() - barWindowHeightPx() - top
+        Log.i(TAG, "panel window: y=$top height=${height}px display=${displayHeightPx()}px")
         return WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             height,
@@ -1159,15 +1341,42 @@ class ClimateBarService : AccessibilityService() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = 0
-            y = 0
+            y = top
         }
     }
 
     /**
+     * The status bar at `[0,0][1080,76]`, over the system's. Covers the
+     * system status bar when Android's display-size setting makes it taller,
+     * for the same reason the bar covers the nav bar; see [barWindowHeightPx].
+     */
+    private fun statusWindowParams(): WindowManager.LayoutParams {
+        val height = statusWindowHeightPx()
+        Log.i(TAG, "status bar window: y=0 height=$height")
+        return WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            height,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+        }
+    }
+
+    private fun statusWindowHeightPx(): Int =
+        OverlayDensity.barWindowHeightPx(px(Dimens.statusBarHeight), frameworkDimenPx("status_bar_height"))
+
+    /**
      * The verified parameters for covering the factory bar.
      *
-     * Measured on the vehicle: this lands exactly on `[0,1693][1080,1920]` as
-     * the topmost window. `FLAG_LAYOUT_NO_LIMITS` is load-bearing — without it
+     * Measured on the vehicle with the stock 227px bar: this landed exactly on
+     * `[0,1693][1080,1920]` as the topmost window; with `aaos_navbar_height=136`
+     * the same parameters give `[0,1784][1080,1920]`. `FLAG_LAYOUT_NO_LIMITS` is load-bearing — without it
      * gravity resolves against the inset-reduced frame and the window cannot
      * enter the nav-bar region at all. Positioning from the TOP with an
      * absolute y sidesteps the negative-offset problem entirely.
@@ -1218,8 +1427,10 @@ class ClimateBarService : AccessibilityService() {
     private fun barWindowHeightPx(): Int = OverlayDensity.barWindowHeightPx(designBarHeightPx(), navBarHeightPx())
 
     /** The framework's `navigation_bar_height` at the current density, or null where there is none. */
-    private fun navBarHeightPx(): Int? {
-        val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+    private fun navBarHeightPx(): Int? = frameworkDimenPx("navigation_bar_height")
+
+    private fun frameworkDimenPx(name: String): Int? {
+        val id = resources.getIdentifier(name, "dimen", "android")
         return if (id > 0) resources.getDimensionPixelSize(id) else null
     }
 
@@ -1253,8 +1464,8 @@ class ClimateBarService : AccessibilityService() {
      * Compares the framework's `navigation_bar_height` with the design height.
      *
      * Smaller means this is not the hardware the bar was measured on, and the
-     * layout's assumptions — the 227px the whole of 2a is built to, which the
-     * handoff notes cannot be exceeded without root — no longer hold. That is
+     * layout's assumptions -- the 136px the whole of 2a is built to, which
+     * needs `aaos_navbar_height=136` from aaos-launcher-7870 -- no longer hold. That is
      * worth a warning, and much better than rendering a fragment of the UI.
      * Larger is Android's display-size setting at work, and the window covers
      * it ([barWindowHeightPx]).
@@ -1293,10 +1504,15 @@ class ClimateBarService : AccessibilityService() {
                 "${DisplayMetrics.DENSITY_DEVICE_STABLE}dpi; re-placing the windows",
         )
         closeSeatMenu()
+        closeVolume()
         if (panelHost != null) closePanel()
         if (barHost.isShowing) {
             barHost.hide()
             showBar()
+        }
+        if (statusHost.isShowing) {
+            statusHost.hide()
+            showStatusBar()
         }
     }
 
@@ -1321,8 +1537,12 @@ class ClimateBarService : AccessibilityService() {
         // trusted overlay over the whole app area, and nothing else can remove
         // it once this instance is gone.
         closeSeatMenu()
+        closeVolume()
         closePanel()
         if (::barHost.isInitialized) barHost.destroy()
+        if (::statusHost.isInitialized) statusHost.destroy()
+        connectivity?.stop()
+        connectivity = null
         if (::bus.isInitialized) bus.disconnect()
     }
 
@@ -1365,6 +1585,10 @@ class ClimateBarService : AccessibilityService() {
      * A menu is closed before a panel would be: BACK peels the topmost thing.
      */
     override fun onKeyEvent(event: KeyEvent?): Boolean {
+        if (event?.keyCode == KeyEvent.KEYCODE_BACK && volumeHost != null) {
+            if (event.action == KeyEvent.ACTION_UP) closeVolume()
+            return true
+        }
         if (event?.keyCode == KeyEvent.KEYCODE_BACK && menuHost != null) {
             if (event.action == KeyEvent.ACTION_UP) closeSeatMenu()
             return true
@@ -1376,7 +1600,26 @@ class ClimateBarService : AccessibilityService() {
         return super.onKeyEvent(event)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    /**
+     * Two things, both only for drawing: which nav button's screen is now in
+     * front (its pill), and whether a notification has been posted since the
+     * drawer was last opened (the bell's dot). Our own windows and the system
+     * UI's are not screens the driver navigated to, so they change neither.
+     */
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        event ?: return
+        val pkg = event.packageName?.toString()
+        if (pkg == packageName) return
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                if (pkg == "com.android.systemui") return
+                activeNav.value = LauncherContract.activeNav(pkg, event.className?.toString())
+            }
+            // Toasts arrive here too, without a Notification.
+            AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED ->
+                if (event.parcelableData is Notification) unseenNotification.value = true
+        }
+    }
     override fun onInterrupt() = Unit
 
     private companion object {

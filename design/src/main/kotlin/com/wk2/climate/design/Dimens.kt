@@ -18,62 +18,54 @@ object Dimens {
 
     // ---- screen 2a: the resting bar ----
     // Design rule 5: the bar rests here and never grows. This is the source of
-    // truth for the window's height — the framework's navigation_bar_height is
+    // truth for the window's height -- the framework's navigation_bar_height is
     // checked *against* it (see ClimateBarService.warnIfNavInsetDisagrees), not
-    // the other way round.
-    val barHeight = 227.dp
+    // the other way round. On AAOS-ROOTABLE the nav bar is shrunk to match by
+    // `settings put global aaos_navbar_height 136` (aaos-launcher-7870).
+    val barHeight = 136.dp
     val barWidth = 1080.dp
-    val barSideColumn = 156.dp
-    val barCenterColumn = 768.dp
-    val barTopRow = 96.dp
-    val barBottomRow = 131.dp
-    val barNavRow = 113.5.dp
-    // The top row is two halves, each directly above its own temperature: a
-    // seat button plus its main cell, or the main cell alone at the full half
-    // when that side has no seat controls. `topRowLayout` derives the cells
-    // per vehicle; ui's BarGeometryTest asserts every derived row sums to
-    // [barCenterColumn], because an overflow here would push CLIMATE off the
-    // edge silently rather than failing.
-    //
-    // On the WK2 the row is mirror-symmetric about the centre divider, like
-    // the zones beneath: a seat button at each end, AUTO and CLIMATE between
-    // them. For a given car nothing in this row changes what it holds, so
-    // every cell can be found by feel.
-    val barHalf = 384.dp
-    val seatButton = 128.dp
-    val slotAuto = 256.dp
-    val slotClimate = 256.dp
+
+    /**
+     * One row of fifteen equal cells in three groups of five: driver climate,
+     * the five nav buttons, passenger climate and volume. Thirteen of them are
+     * targets and two are temperature readouts, and 13 x 96 does not fit in
+     * 1080, so the slim bar trades width for height: each cell is 72 wide and
+     * the full 136 tall, which is more area than a 96 x 96 square. See
+     * [barMinTargetWidth]; `barLayout` and BarGeometryTest hold the rest.
+     */
+    val barCell = 72.dp
+    val barGroup = barCell * 5
+    val barMinTargetWidth = 72.dp
+
+    // ---- the top status bar ----
+    // `settings put global aaos_statusbar_height 76`.
+    val statusBarHeight = 76.dp
+    val statusBarButton = 76.dp
 
     // ---- the seat menus, which float above the bar in their own window ----
     // Measured from a screenshot of the design at ~1.25 px/dp, so approximate;
     // where the design file disagrees, the file wins. The anchors are exact:
-    // the driver menu is left-aligned to the driver button, which is the bar's
-    // left column, and the passenger menu is right-aligned to the passenger
-    // button, which is the centre column's right edge.
+    // each menu spans its own climate group, the driver's from the left edge
+    // and the passenger's to the right edge, so it sits over its seat button.
     val seatMenuWidth = 360.dp
     val seatMenuRow = 96.dp
-    val seatMenuDriverX = barSideColumn
-    val seatMenuPassengerX = barSideColumn + barCenterColumn - seatMenuWidth
+    val seatMenuDriverX = 0.dp
+    val seatMenuPassengerX = barWidth - seatMenuWidth
     val seatMenuIconSize = 28.dp
     val seatMenuIconInset = 27.dp     // icon's left edge from the menu's left edge
     val seatMenuLabelX = 74.dp        // label's left edge from the menu's left edge
     val seatMenuStateInset = 24.dp    // state text's right edge from the menu's right edge
-    val barStepper = 100.dp
-    val volumeReadout = 35.dp         // deliberately below minTarget: not tappable
 
-    /**
-     * The readout's **drawn** band, which is taller than [volumeReadout].
-     *
-     * The laid-out strip is fixed at 35dp: the 227dp column has to give 96dp
-     * to each arrow, and 35 is the remainder. So the visible band is painted
-     * by an overlay that is not part of that column, letting the number be
-     * legible at a glance without any control dropping below the floor.
-     */
-    val volumeReadoutBand = 78.dp
+    // ---- the volume popup, above the volume cell ----
+    val volumePopupWidth = 144.dp
+    val volumePopupStep = 96.dp
+    val volumePopupReadout = 72.dp    // not tappable
+    val volumePopupHeight = volumePopupStep * 2 + volumePopupReadout
 
     // ---- screen 1d: the climate page ----
     val pageWidth = 1080.dp
-    val pageHeight = 1693.dp          // exactly the inset-reduced app area
+    // Between the two bars: 1920 - 76 - 136.
+    val pageHeight = 1708.dp
     val pageGutter = 34.dp
     val headerHeight = 112.dp
     val closeButtonWidth = 130.dp
@@ -126,4 +118,5 @@ object Dimens {
     const val PANEL_TRANSITION_MS = 220
     // Idle, not since opening: a row tap restarts it, so a menu in use never closes.
     const val SEAT_MENU_IDLE_MS = 30_000L
+    const val VOLUME_POPUP_IDLE_MS = 5_000L
 }

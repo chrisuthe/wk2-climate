@@ -1,34 +1,46 @@
 package com.wk2.climate.ui
 
 import androidx.compose.ui.unit.dp
-import com.wk2.climate.bus.Command
 import com.wk2.climate.bus.CommandTable
 import com.wk2.climate.bus.Features
 import com.wk2.climate.bus.Question
 import com.wk2.climate.bus.SeatSide
 import com.wk2.climate.bus.VehicleCatalog
 import com.wk2.climate.design.Dimens
-import com.wk2.climate.ui.bar.TopCell.CLIMATE
-import com.wk2.climate.ui.bar.TopCell.DRIVER_MAIN
-import com.wk2.climate.ui.bar.TopCell.DRIVER_SEAT
-import com.wk2.climate.ui.bar.TopCell.PASSENGER_SEAT
-import com.wk2.climate.ui.bar.driverMainCommand
+import com.wk2.climate.ui.bar.BarCell
+import com.wk2.climate.ui.bar.BarCell.DRIVER_DOWN
+import com.wk2.climate.ui.bar.BarCell.DRIVER_SEAT
+import com.wk2.climate.ui.bar.BarCell.DRIVER_TEMP
+import com.wk2.climate.ui.bar.BarCell.DRIVER_UP
+import com.wk2.climate.ui.bar.BarCell.NAV_APPS
+import com.wk2.climate.ui.bar.BarCell.NAV_CLIMATE
+import com.wk2.climate.ui.bar.BarCell.NAV_HOME
+import com.wk2.climate.ui.bar.BarCell.NAV_MEDIA
+import com.wk2.climate.ui.bar.BarCell.NAV_PHONE
+import com.wk2.climate.ui.bar.BarCell.PASSENGER_DOWN
+import com.wk2.climate.ui.bar.BarCell.PASSENGER_SEAT
+import com.wk2.climate.ui.bar.BarCell.PASSENGER_TEMP
+import com.wk2.climate.ui.bar.BarCell.PASSENGER_UP
+import com.wk2.climate.ui.bar.BarCell.VOLUME
+import com.wk2.climate.ui.bar.BarCell.WHEEL
+import com.wk2.climate.ui.bar.barLayout
 import com.wk2.climate.ui.bar.seatMenuHeight
 import com.wk2.climate.ui.bar.seatMenuRows
 import com.wk2.climate.ui.bar.seatMenuX
-import com.wk2.climate.ui.bar.topRowLayout
+import com.wk2.climate.ui.bar.volumePopupX
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * Screen 2a's fixed geometry, checked arithmetically.
  *
- * `BarTopRow` lays its four cells out at absolute widths inside a fixed-width
- * `Row`. Nothing in Compose complains if they overrun: the last one is simply
- * measured short or clipped, so CLIMATE would quietly lose its caret rather
- * than the build failing. These are the assertions that make retuning a cell
- * width a compile-and-test problem instead of a thing noticed in the car.
+ * `ClimateBar` places every cell at an absolute x inside a fixed-width box.
+ * Nothing in Compose complains if two overlap or one runs off the end: it is
+ * simply drawn there, under its neighbour or off the screen. These are the
+ * assertions that make retuning a cell a compile-and-test problem instead of
+ * a thing noticed in the car.
  */
 class BarGeometryTest {
 
@@ -51,83 +63,116 @@ class BarGeometryTest {
     )
 
     private val bools = listOf(true, false)
-
-    @Test
-    fun `WK2 all yes is today's row`() = assertEquals(
-        listOf(DRIVER_SEAT to 128.dp, DRIVER_MAIN to 256.dp, CLIMATE to 256.dp, PASSENGER_SEAT to 128.dp),
-        topRowLayout(f()).map { it.cell to it.width },
-    )
-
-    @Test
-    fun `wheel only widens CLIMATE to 384`() = assertEquals(
-        listOf(DRIVER_SEAT to 128.dp, DRIVER_MAIN to 256.dp, CLIMATE to 384.dp),
-        topRowLayout(f(heat = false, vent = false)).map { it.cell to it.width },
-    )
-
-    @Test
-    fun `no comfort is two halves`() = assertEquals(
-        listOf(DRIVER_MAIN to 384.dp, CLIMATE to 384.dp),
-        topRowLayout(f(heat = false, vent = false, wheel = false)).map { it.cell to it.width },
-    )
-
-    @Test
-    fun `without AUTO the driver main cell is A-C`() =
-        assertEquals(Command.AC, driverMainCommand(Features.allYes(VehicleCatalog.bundled()[374]!!.table)))
-
-    @Test
-    fun `with neither AUTO nor A-C, CLIMATE absorbs the driver half's main cell`() {
-        val table = CommandTable(mapOf(Command.TEMP_L_UP to 4, Command.TEMP_L_DOWN to 5, Command.FAN_UP to 6, Command.FAN_DOWN to 7))
-        assertEquals(listOf(CLIMATE to 768.dp), topRowLayout(Features.allYes(table)).map { it.cell to it.width })
+    private val everyCar = buildList {
+        for (h in bools) for (v in bools) for (w in bools) for (d in bools) add(f(h, v, w, d))
     }
 
     @Test
-    fun `every derived row fills the centre column and clears the floor`() {
-        for (h in bools) for (v in bools) for (w in bools) {
-            val row = topRowLayout(f(h, v, w))
-            assertEquals(Dimens.barCenterColumn, row.fold(0.dp) { a, c -> a + c.width })
-            for (cell in row) {
-                assertTrue("${cell.cell} is ${cell.width.value}dp, below the floor", cell.width >= Dimens.minTarget)
+    fun `the bar is 1080 x 136 and the status bar 1080 x 76`() {
+        assertEquals(1080.dp, Dimens.barWidth)
+        assertEquals(136.dp, Dimens.barHeight)
+        assertEquals(76.dp, Dimens.statusBarHeight)
+        assertEquals(1920.dp, Dimens.statusBarHeight + Dimens.pageHeight + Dimens.barHeight)
+    }
+
+    @Test
+    fun `WK2 all yes is the mockup's row, fifteen cells edge to edge`() = assertEquals(
+        listOf(
+            DRIVER_DOWN, DRIVER_TEMP, DRIVER_UP, DRIVER_SEAT, WHEEL,
+            NAV_HOME, NAV_APPS, NAV_PHONE, NAV_MEDIA, NAV_CLIMATE,
+            PASSENGER_SEAT, PASSENGER_DOWN, PASSENGER_TEMP, PASSENGER_UP, VOLUME,
+        ).mapIndexed { i, c -> c to Dimens.barCell * i },
+        barLayout(f()).map { it.cell to it.x },
+    )
+
+    @Test
+    fun `the three groups are thirds of the bar`() {
+        assertEquals(Dimens.barWidth, Dimens.barGroup * 3)
+    }
+
+    @Test
+    fun `the nav group sits at 360 to 720 on every car`() {
+        for (car in everyCar) {
+            val nav = barLayout(car).filter { it.cell.name.startsWith("NAV_") }
+            assertEquals(listOf(NAV_HOME, NAV_APPS, NAV_PHONE, NAV_MEDIA, NAV_CLIMATE), nav.map { it.cell })
+            assertEquals(360.dp, nav.first().x)
+            assertEquals(720.dp, nav.last().x + nav.last().width)
+        }
+    }
+
+    @Test
+    fun `no cell overlaps another or leaves its group, on any car`() {
+        for (car in everyCar) {
+            val row = barLayout(car).sortedBy { it.x.value }
+            row.zipWithNext { a, b -> assertTrue("${a.cell} overlaps ${b.cell}", a.x + a.width <= b.x) }
+            assertTrue(row.first().x >= 0.dp)
+            assertTrue(row.last().x + row.last().width <= Dimens.barWidth)
+            for (c in row) {
+                val group = (c.x.value / Dimens.barGroup.value).toInt()
+                val end = ((c.x + c.width).value - 0.001f) / Dimens.barGroup.value
+                assertEquals("${c.cell} straddles a divider", group, end.toInt())
             }
         }
-        assertTrue(
-            "the top row is ${Dimens.barTopRow.value}dp tall, below the floor",
-            Dimens.barTopRow >= Dimens.minTarget,
-        )
     }
 
     @Test
-    fun `the centre line never moves when both halves have a main cell`() {
-        for (h in bools) for (w in bools) {
-            val row = topRowLayout(f(heat = h, vent = false, wheel = w))
-            val driverHalf = row.takeWhile { it.cell != CLIMATE && it.cell != PASSENGER_SEAT }
-                .fold(0.dp) { a, c -> a + c.width }
-            assertEquals(Dimens.barHalf, driverHalf)
+    fun `every target clears the slim bar's floor`() {
+        assertTrue(Dimens.barHeight >= Dimens.minTarget)
+        assertTrue(Dimens.barCell >= Dimens.barMinTargetWidth)
+        // The width is traded for height, never for area.
+        assertTrue(Dimens.barCell.value * Dimens.barHeight.value >= Dimens.minTarget.value * Dimens.minTarget.value)
+        for (car in everyCar) for (c in barLayout(car).filter { it.cell.target }) {
+            assertTrue("${c.cell} is ${c.width.value}dp wide", c.width >= Dimens.barMinTargetWidth)
+        }
+        assertTrue(Dimens.statusBarButton >= Dimens.statusBarHeight)
+    }
+
+    @Test
+    fun `the end controls stay at the ends whatever the car lacks`() {
+        for (car in everyCar) {
+            val row = barLayout(car)
+            assertEquals(0.dp, row.single { it.cell == DRIVER_DOWN }.x)
+            assertEquals(Dimens.barWidth - Dimens.barCell, row.single { it.cell == VOLUME }.x)
         }
     }
 
     @Test
-    fun `menus have one row per control`() {
-        assertEquals(3, seatMenuRows(SeatSide.DRIVER, f()))
+    fun `no wheel, no seats, one zone hides those cells`() {
+        val bare = barLayout(f(heat = false, vent = false, wheel = false, dual = false)).map { it.cell }
+        for (gone in listOf(WHEEL, DRIVER_SEAT, PASSENGER_SEAT, PASSENGER_DOWN, PASSENGER_TEMP, PASSENGER_UP)) {
+            assertFalse("$gone is drawn", gone in bare)
+        }
+        assertTrue(DRIVER_TEMP in bare && VOLUME in bare)
+    }
+
+    @Test
+    fun `wheel only is a wheel button and no driver seat`() {
+        val row = barLayout(f(heat = false, vent = false)).map { it.cell }
+        assertTrue(WHEEL in row)
+        assertFalse(DRIVER_SEAT in row)
+        assertFalse(PASSENGER_SEAT in row)
+    }
+
+    @Test
+    fun `readouts are the only cells that take no touch`() = assertEquals(
+        setOf(DRIVER_TEMP, PASSENGER_TEMP),
+        BarCell.entries.filterNot { it.target }.toSet(),
+    )
+
+    @Test
+    fun `menus have one row per seat control, the wheel being on the bar`() {
+        assertEquals(2, seatMenuRows(SeatSide.DRIVER, f()))
         assertEquals(2, seatMenuRows(SeatSide.PASSENGER, f()))
-        assertEquals(2, seatMenuRows(SeatSide.DRIVER, f(vent = false)))
+        // Heat alone is a direct tap, not a one-row menu.
+        assertEquals(0, seatMenuRows(SeatSide.DRIVER, f(vent = false)))
     }
 
     @Test
-    fun `the centre column and the two side columns fill the bar's width`() {
-        assertEquals(
-            Dimens.barWidth,
-            Dimens.barSideColumn + Dimens.barCenterColumn + Dimens.barSideColumn,
-        )
-    }
-
-    @Test
-    fun `the centre column's two rows fill the bar's height`() {
-        assertEquals(Dimens.barHeight, Dimens.barTopRow + Dimens.barBottomRow)
-    }
-
-    @Test
-    fun `the nav column's two rows fill the bar's height`() {
-        assertEquals(Dimens.barHeight, Dimens.barNavRow + Dimens.barNavRow)
+    fun `cars without seat menus get no menus`() {
+        assertEquals(0, seatMenuRows(SeatSide.DRIVER, f(heat = false, vent = false)))
+        assertEquals(0, seatMenuRows(SeatSide.PASSENGER, f(heat = false, vent = false)))
+        val noSeats = CommandTable(mapOf(com.wk2.climate.bus.Command.TEMP_L_UP to 1, com.wk2.climate.bus.Command.TEMP_L_DOWN to 2))
+        assertEquals(0, seatMenuRows(SeatSide.DRIVER, Features.allYes(noSeats)))
     }
 
     @Test
@@ -136,46 +181,33 @@ class BarGeometryTest {
         for (side in SeatSide.entries) {
             assertEquals(Dimens.seatMenuRow * seatMenuRows(side, f()), seatMenuHeight(side, f()))
         }
-        assertEquals(3, seatMenuRows(SeatSide.DRIVER, f()))
-        assertEquals(2, seatMenuRows(SeatSide.PASSENGER, f()))
     }
 
     @Test
-    fun `the driver menu spans 156 to 516, left-aligned to the driver button`() {
-        assertEquals(156.dp, seatMenuX(SeatSide.DRIVER))
-        assertEquals(516.dp, seatMenuX(SeatSide.DRIVER) + Dimens.seatMenuWidth)
-    }
-
-    @Test
-    fun `the passenger menu spans 564 to 924, right-aligned to the passenger button`() {
-        assertEquals(564.dp, seatMenuX(SeatSide.PASSENGER))
-        assertEquals(924.dp, seatMenuX(SeatSide.PASSENGER) + Dimens.seatMenuWidth)
-    }
-
-    @Test
-    fun `both menus sit inside the centre column and mirror each other about the bar's centre`() {
-        val columnStart = Dimens.barSideColumn
-        val columnEnd = Dimens.barSideColumn + Dimens.barCenterColumn
-        for (side in SeatSide.entries) {
-            assertTrue("$side menu starts left of the centre column", seatMenuX(side) >= columnStart)
-            assertTrue("$side menu overruns the centre column", seatMenuX(side) + Dimens.seatMenuWidth <= columnEnd)
+    fun `each menu spans its own climate group, over its seat button`() {
+        assertEquals(0.dp, seatMenuX(SeatSide.DRIVER))
+        assertEquals(Dimens.barWidth, seatMenuX(SeatSide.PASSENGER) + Dimens.seatMenuWidth)
+        val row = barLayout(f())
+        for ((side, cell) in listOf(SeatSide.DRIVER to DRIVER_SEAT, SeatSide.PASSENGER to PASSENGER_SEAT)) {
+            val seat = row.single { it.cell == cell }
+            assertTrue("$side menu misses its button", seatMenuX(side) <= seat.x)
+            assertTrue("$side menu misses its button", seat.x + seat.width <= seatMenuX(side) + Dimens.seatMenuWidth)
         }
-        assertEquals(
-            seatMenuX(SeatSide.DRIVER),
-            Dimens.barWidth - (seatMenuX(SeatSide.PASSENGER) + Dimens.seatMenuWidth),
-        )
+    }
+
+    @Test
+    fun `the volume popup sits over the volume cell and its steps clear the floor`() {
+        val volume = barLayout(f()).single { it.cell == VOLUME }
+        assertTrue(volumePopupX <= volume.x)
+        assertEquals(Dimens.barWidth, volumePopupX + Dimens.volumePopupWidth)
+        assertTrue(Dimens.volumePopupStep >= Dimens.minTarget)
+        assertTrue(Dimens.volumePopupWidth >= Dimens.minTarget)
+        assertEquals(Dimens.volumePopupHeight, Dimens.volumePopupStep * 2 + Dimens.volumePopupReadout)
     }
 
     @Test
     fun `a menu row's label sits right of its icon and its state text inside the menu`() {
-        assertTrue(
-            "label x must clear the icon: ${Dimens.seatMenuLabelX.value} <= " +
-                "${Dimens.seatMenuIconInset.value} + ${Dimens.seatMenuIconSize.value}",
-            Dimens.seatMenuLabelX > Dimens.seatMenuIconInset + Dimens.seatMenuIconSize,
-        )
-        assertTrue(
-            "label and state inset overrun the menu width",
-            Dimens.seatMenuLabelX + Dimens.seatMenuStateInset < Dimens.seatMenuWidth,
-        )
+        assertTrue(Dimens.seatMenuLabelX > Dimens.seatMenuIconInset + Dimens.seatMenuIconSize)
+        assertTrue(Dimens.seatMenuLabelX + Dimens.seatMenuStateInset < Dimens.seatMenuWidth)
     }
 }

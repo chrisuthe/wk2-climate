@@ -57,6 +57,9 @@ import com.wk2.climate.ui.bar.SeatButton
 import com.wk2.climate.ui.bar.SeatIndicator
 import com.wk2.climate.ui.bar.SeatMenu
 import com.wk2.climate.ui.bar.seatMenuX
+import com.wk2.climate.ui.chrome.Connectivity
+import com.wk2.climate.ui.chrome.StatusBar
+import com.wk2.climate.ui.chrome.statusCentre
 import com.wk2.climate.ui.panel.ClimatePanel
 
 
@@ -149,6 +152,13 @@ private fun Harness(bus: FakeVehicleBus) {
             Modifier.fillMaxSize().background(palette.surface),
             verticalArrangement = Arrangement.Bottom,
         ) {
+            StatusBar(
+                palette = Palette.CHROME,
+                connectivity = Connectivity(bluetooth = true, cellular = true, wifi = false),
+                centre = statusCentre("5:41", outsideF, state.tempUnit),
+                unseenNotification = true,
+                onOpen = {},
+            )
             if (panelOverBar) {
                 ClimatePanel(
                     palette = palette,
@@ -160,6 +170,7 @@ private fun Harness(bus: FakeVehicleBus) {
                     modifier = Modifier.weight(1f),
                 )
             } else {
+                Spacer(Modifier.weight(1f))
                 Key("INSPECTOR", palette) { showBar = false; menuSide = null }
             }
             menuSide?.let { side ->
@@ -175,25 +186,28 @@ private fun Harness(bus: FakeVehicleBus) {
                 }
             }
             ClimateBar(
-                palette = palette,
+                // As the service draws it: the chrome is dark whatever the theme.
+                palette = Palette.CHROME,
                 state = state,
                 features = features,
                 onCommand = { bus.send(it) },
-                onHome = {},
-                // In the car this is a system Back; here it walks the harness views.
-                onBack = { backDispatcher?.onBackPressed() },
+                // In the car these open other apps; here none is installed.
+                onNav = {},
+                activeNav = null,
                 panelOpen = panelOverBar,
                 onToggleClimate = { menuSide = null; panelOverBar = !panelOverBar },
                 seatMenuOpen = menuSide,
                 // As the service does: one control is sent straight away, two or
                 // more open that side's menu, and an empty slot is never drawn.
                 onSeatButton = { side ->
-                    when (val slot = features.seatSlot(side)) {
+                    when (val slot = features.seatSlot(side, withWheel = false)) {
                         is SeatSlot.Direct -> bus.send(slot.command)
                         is SeatSlot.Menu -> menuSide = if (menuSide == side) null else side
                         SeatSlot.None -> Unit
                     }
                 },
+                volumeOpen = false,
+                onVolume = {},
             )
         }
         return
@@ -219,7 +233,7 @@ private fun Harness(bus: FakeVehicleBus) {
             Key("INSPECTOR", palette) { showSeats = false }
             for (side in SeatSide.entries) {
                 Mono(side.name, palette.inkMuted)
-                Row(Modifier.height(Dimens.barTopRow)) {
+                Row(Modifier.height(Dimens.barHeight)) {
                     samples.forEachIndexed { i, (_, indicator) ->
                         SeatButton(
                             palette = palette,
@@ -231,7 +245,7 @@ private fun Harness(bus: FakeVehicleBus) {
                         )
                     }
                 }
-                Row { samples.forEach { (name, _) -> Box(Modifier.width(Dimens.seatButton)) { Mono(name, palette.inkMuted, 11.sp) } } }
+                Row { samples.forEach { (name, _) -> Box(Modifier.width(Dimens.barCell)) { Mono(name, palette.inkMuted, 11.sp) } } }
             }
             Mono("menus, live off the fake bus", palette.inkMuted)
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {

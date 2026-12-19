@@ -35,25 +35,25 @@ import com.wk2.climate.ui.rememberPressState
 import com.wk2.climate.ui.target
 
 /**
- * Rows in a side's menu: one per control that side has -- seat heat, seat
- * cool, and on the driver's side the heated wheel. Zero when the side is not
+ * Rows in a side's menu: one per seat control that side has -- heat and
+ * cool. The wheel has its own button on the bar. Zero when the side is not
  * a menu at all (a single control is a direct tap; none is no button).
  */
 fun seatMenuRows(side: SeatSide, features: Features): Int =
-    (features.seatSlot(side) as? SeatSlot.Menu)?.rows?.size ?: 0
+    (features.seatSlot(side, withWheel = false) as? SeatSlot.Menu)?.rows?.size ?: 0
 
 /** The menu's height: whole rows, each on the 96dp floor. */
 fun seatMenuHeight(side: SeatSide, features: Features): Dp = Dimens.seatMenuRow * seatMenuRows(side, features)
 
-/** The menu's left edge in bar coordinates. Driver left-aligns to its button; passenger right-aligns to its own. */
+/** The menu's left edge in bar coordinates: over its own climate group, flush with the bar's end. */
 fun seatMenuX(side: SeatSide): Dp = when (side) {
     SeatSide.DRIVER -> Dimens.seatMenuDriverX
     SeatSide.PASSENGER -> Dimens.seatMenuPassengerX
 }
 
 /**
- * One seat's menu: seat heat, seat cool, and -- for the driver -- the heated
- * wheel, each only if the car has it ([Features.seatSlot]). 360dp wide, 96dp
+ * One seat's menu: seat heat and seat cool, each only if the car has it
+ * ([Features.seatSlot], without the wheel). 360dp wide, 96dp
  * rows, flush on top of the bar. A side with a single control has no menu;
  * its button sends that control directly.
  *
@@ -89,7 +89,7 @@ fun SeatMenu(
     val heat = if (driver) state.seatHeatL else state.seatHeatR
     val vent = if (driver) state.seatVentL else state.seatVentR
     val shape = RoundedCornerShape(Dimens.radiusMenu)
-    val rows = (features.seatSlot(side) as? SeatSlot.Menu)?.rows.orEmpty()
+    val rows = (features.seatSlot(side, withWheel = false) as? SeatSlot.Menu)?.rows.orEmpty()
 
     Column(
         modifier

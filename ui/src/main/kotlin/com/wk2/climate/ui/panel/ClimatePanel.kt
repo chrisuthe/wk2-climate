@@ -24,8 +24,8 @@ import com.wk2.climate.design.Palette
 
 /**
  * Screen 1d: every climate function in the vehicle, each one tap away,
- * nothing nested. 1080 x 1693, which is exactly the inset-reduced app area, so
- * it fills that region with the 227dp bar still visible below it.
+ * nothing nested. 1080 x 1708, between the 76dp status bar and the 136dp
+ * bar, so both stay visible around it.
  *
  * Rendered entirely from [state]. Every tap dispatches a [Command] and mutates
  * nothing locally, which is what makes the protocol's side effects — the
@@ -100,7 +100,7 @@ fun ClimatePanel(
                 // The scroll is a safety net for a density where the sections
                 // do not fit, never the intended interaction. On the target
                 // panel they do fit: the handoff's own section heights sum to
-                // 1664px of the 1693px page (README:149), and this
+                // 1664px of the page (README:149), and this
                 // implementation measures a little shorter than that — ~1604dp
                 // by uiautomator. Two different quantities: 1664 is the spec
                 // figure, 1604dp is what this page actually builds to. Neither
